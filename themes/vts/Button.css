@@ -8,7 +8,8 @@
         --btn-font-size: 1rem;
         --btn-font-color: var(--font-color);
         --btn-border-radius: var(--6px);
-        --btn-border: var(--1px) solid var(--black-20);
+        --btn-border-width: var(--1px);
+        --btn-border: var(--btn-border-width) solid var(--black-20);
         --btn-border-bottom: var(--1px) solid var(--black-35);
         --btn-background: var(--black-0);
         --btn-active-background: var(--black-5);

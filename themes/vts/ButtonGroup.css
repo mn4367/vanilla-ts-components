@@ -9,14 +9,15 @@
                 &:not(:focus-visible) {
                     border-radius: 0;
                 }
-                border-right: none;
+            }
+            &:not(:first-child) {
+                margin-inline-start: calc(-1 * var(--btn-border-width));
             }
             &:first-child:not(:only-child) {
                 &:not(:focus-visible) {
                     border-top-right-radius: 0;
                     border-bottom-right-radius: 0;
                 }
-                border-right: none;
             }
             &:last-child:not(:only-child) {
                 &:not(:focus-visible) {
@@ -25,7 +26,6 @@
                 }
             }
         }
-
         > button {
             height: auto;
         }
@@ -37,14 +37,15 @@
                 &:not(:focus-visible) {
                     border-radius: 0;
                 }
-                border-bottom: none;
+            }
+            &:not(:first-child) {
+                margin-block-start: calc(-1 * var(--btn-border-width));
             }
             &:first-child:not(:only-child) {
                 &:not(:focus-visible) {
                     border-bottom-left-radius: 0;
                     border-bottom-right-radius: 0;
                 }
-                border-bottom: none;
             }
             &:last-child:not(:only-child) {
                 &:not(:focus-visible) {

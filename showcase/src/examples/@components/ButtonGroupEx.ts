@@ -54,11 +54,19 @@ function iconButton(icon: string, label: string, value: string): IconButton {
     return button;
 }
 
+const clipboard = new ButtonGroup([
+    this.#iconButton("content_cut", "Cut", "cut"),
+    this.#iconButton("content_copy", "Copy", "copy"),
+    this.#iconButton("content_paste", "Paste", "paste")
+])
+    .addClass("button-group")
+    .attrib("aria-label", "Clipboard commands");
+
 const alignment = new ButtonGroup([
-    iconButton("format_align_left", "Align left", "left"),
-    iconButton("format_align_center", "Center", "center"),
-    iconButton("format_align_right", "Align right", "right"),
-    iconButton("format_align_justify", "Justify", "justify")
+    iconButton("format_align_left", "Align left", "left").pressed(true),
+    iconButton("format_align_center", "Center", "center").pressed(false),
+    iconButton("format_align_right", "Align right", "right").pressed(false),
+    iconButton("format_align_justify", "Justify", "justify").pressed(false)
 ], SelectionMode.SINGLE_REQUIRED)
     .addClass("button-group")
     .attrib("aria-label", "Text alignment")
@@ -70,9 +78,9 @@ const alignment = new ButtonGroup([
     });
 
 const formatting = new ButtonGroup([
-    iconButton("format_bold", "Bold", "bold"),
-    iconButton("format_italic", "Italic", "italic"),
-    iconButton("format_underlined", "Underline", "underline")
+    iconButton("format_bold", "Bold", "bold").pressed(false),
+    iconButton("format_italic", "Italic", "italic").pressed(false),
+    iconButton("format_underlined", "Underline", "underline").pressed(false)
 ], SelectionMode.MULTIPLE)
     .addClass("button-group")
     .attrib("aria-label", "Text formatting")
@@ -87,6 +95,8 @@ const formatting = new ButtonGroup([
     });
 
 new VTS_App(document.body).append(
+    new P("Clipboard commands:"),
+    clipboard,
     new P("Text alignment: ", alignmentValue),
     alignment,
     new P("Text formatting: ", formattingValue),
@@ -104,13 +114,11 @@ const CSS = `
 .vts-button-group {
     .icon-button,
     .vts-icon-button {
-        width: 2.5rem;
+        width: 2rem;
         height: auto;
-        aspect-ratio: 1;
-        > .start,
-        > .end {
+        > .start {
             font-family: "MaterialIconsRounded";
-            font-size: 1.8rem;
+            font-size: 1.5rem;
         }
     }
 }
@@ -142,11 +150,19 @@ export class ButtonGroupEx extends BaseExample {
                     textAlign: "left"
                 });
 
+        const clipboard = new ButtonGroup([
+            this.#iconButton("content_cut", "Cut", "cut"),
+            this.#iconButton("content_copy", "Copy", "copy"),
+            this.#iconButton("content_paste", "Paste", "paste")
+        ])
+            .addClass("button-group")
+            .attrib("aria-label", "Clipboard commands");
+
         const alignment = new ButtonGroup([
-            this.#iconButton("format_align_left", "Align left", "left"),
-            this.#iconButton("format_align_center", "Center", "center"),
-            this.#iconButton("format_align_right", "Align right", "right"),
-            this.#iconButton("format_align_justify", "Justify", "justify")
+            this.#iconButton("format_align_left", "Align left", "left").pressed(true),
+            this.#iconButton("format_align_center", "Center", "center").pressed(false),
+            this.#iconButton("format_align_right", "Align right", "right").pressed(false),
+            this.#iconButton("format_align_justify", "Justify", "justify").pressed(false)
         ], SelectionMode.SINGLE_REQUIRED)
             .addClass("button-group")
             .attrib("aria-label", "Text alignment")
@@ -158,9 +174,9 @@ export class ButtonGroupEx extends BaseExample {
             });
 
         const formatting = new ButtonGroup([
-            this.#iconButton("format_bold", "Bold", "bold"),
-            this.#iconButton("format_italic", "Italic", "italic"),
-            this.#iconButton("format_underlined", "Underline", "underline")
+            this.#iconButton("format_bold", "Bold", "bold").pressed(false),
+            this.#iconButton("format_italic", "Italic", "italic").pressed(false),
+            this.#iconButton("format_underlined", "Underline", "underline").pressed(false)
         ], SelectionMode.MULTIPLE)
             .addClass("button-group")
             .attrib("aria-label", "Text formatting")
@@ -177,14 +193,19 @@ export class ButtonGroupEx extends BaseExample {
         this.append(
             this.markdown(intro),
             this.example([
+                new P("Clipboard commands:"),
+                clipboard,
                 new P("Text alignment: ", alignmentValue),
                 alignment,
                 new P("Text formatting: ", formattingValue),
                 formatting,
-                preview
-            ], [alignment, formatting]),
+                preview,
+            ], [clipboard, alignment, formatting]),
             this.markdown("### Configuration"),
             this.properties(
+                $.labeledCheckbox("Vertical clipboard group")
+                    .checked(clipboard.Orientation === Orientation.VERTICAL || clipboard.Orientation === Orientation.ARIA_VERTICAL)
+                    .on("checked", event => clipboard.orientation(event.$.Checked ? Orientation.VERTICAL : Orientation.HORIZONTAL)),
                 $.labeledCheckbox("Vertical text alignment group")
                     .checked(alignment.Orientation === Orientation.VERTICAL || alignment.Orientation === Orientation.ARIA_VERTICAL)
                     .on("checked", event => alignment.orientation(event.$.Checked ? Orientation.VERTICAL : Orientation.HORIZONTAL)),

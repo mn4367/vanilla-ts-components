@@ -1,4 +1,4 @@
-import { ComponentFactory, DefaultEventMap, mixinDOMProperties, Orientation, OrientationAttr, ValueEvent } from "@vanilla-ts/core";
+import { AriaOrientationAttr, arrowKeyFocusCycle, ComponentFactory, DefaultEventMap, mixinDOMProperties, Orientation, OrientationAttr, ValueEvent } from "@vanilla-ts/core";
 import { Button, Div, PressedEvent } from "@vanilla-ts/dom";
 import { IconButton } from "./IconButton.js";
 
@@ -71,102 +71,119 @@ export enum GroupRole {
 }
 
 /**
- * An orientation mixin that chooses the ARIA orientation variant or the normal orientation
- * according to the button group's role.
- */
-abstract class ButtonGroupOrientationAttr extends OrientationAttr<HTMLDivElement> {
-    /** @inheritdoc */
-    public override orientation(v: Orientation): this {
-        const vertical = v === Orientation.VERTICAL || v === Orientation.ARIA_VERTICAL;
-        return super.orientation(
-            v === Orientation.NONE
-                ? Orientation.NONE
-                : this.DOM.getAttribute("role") === GroupRole.Toolbar
-                    ? vertical
-                        ? Orientation.ARIA_VERTICAL
-                        : Orientation.ARIA_HORIZONTAL
-                    : vertical
-                        ? Orientation.VERTICAL
-                        : Orientation.HORIZONTAL);
-    }
-}
-
-/**
- * A container for a group of buttons. Buttons added to this group will have their `Pressed` state
- * automatically enabled. A common use case is the implementation of toolbars or option groups.
+ * A container for a group of buttons. A common use case for this component is the implementation of
+ * toolbars or option groups.
  *
  * Features and usage notes:
  *
- * - The group allows to enforce specific selection modes, such as single selection or multiple
- *   selection, depending on the configured `SelectionMode` property.
+ * - Buttons added to this group that have a `Pressed` state which is unequal to `undefined` will
+ *   form a 'managed group'. The behavior of these buttons is defined by the group's selection mode
+ *   and is managed automatically by the component. Buttons that do not have a `Pressed` state can
+ *   exist alongside managed buttons but they won't be affected by the group's selection mode and
+ *   they also never contribute to the `Values` property. Except for being part of the
+ *   role-dependent keyboard navigation they behave like regular buttons.
+ *
+ * - The `Pressed` state of each button can be changed to `undefined` or `true`/`false` at any time.
+ *   The group will automatically update its internal state to reflect these changes.
+ *
+ * - The `tabindex` property of each button will be managed automatically based on the group's mode
+ *   (either `GroupRole.Toolbar` or `GroupRole.Group`). The property isn't restored to its original
+ *   value when removing buttons from the group! So it is quite possible that a button removed from
+ *   the group has a `tabindex` of `-1` or not the index it had before being added to the group.
+ *
+ * - The group allows supports enforcing specific selection modes, such as single selection or
+ *   multiple selection, depending on the configured `SelectionMode` property.
+ *
  * - Changes made through `values()` and `selectionMode()` are checked and corrected with regard to
  *   the configured `SelectionMode` property, if necessary, to maintain a correct selection state.
+ *
  * - Disabled child button components do not interfere with the selection state of the group, they
  *   are handled the same way as non-disabled buttons.
+ *
  * - The correct behavior of the group is not guaranteed if it contains buttons with the same value.
- *   Using distinct values for each button must be ensured by the developer.
+ *   Using distinct values for each button must be ensured by the developer!
+ *
  * - `GroupRole.Toolbar` (the default) provides one tab stop on an enabled button. Arrow keys move
- *   the focus without changing the current selection: Left/Right for a horizontally aligned group,
- *   Up/Down for a vertically aligned group, wrapping at either end and skipping disabled buttons
- *   and buttons hidden by `hidden` or CSS `display: none`. Enter and Space toggle the focused
- *   button. The last focused button remains the tab stop; initially this is the first enabled
- *   button.
- * - `GroupRole.Group` disables local keyboard navigation and leaves tab indices unmanaged. Without
- *   a parent focus manager, buttons retain their natural tab order. Switching from Toolbar to Group
- *   restores the tab indices saved before local navigation was enabled.
+ *   the focus without changing the current selection:
+ *
+ *   - Left/Right moves the focus in a horizontally aligned group,
+ *   - Up/Down in a vertically aligned group.
+ *
+ *   Both Left/Right and Up/Down wrap at either end and skip disabled buttons and buttons hidden by
+ *   `hidden` or CSS `display: none`. The last focused button remains the tab stop in
+ *   `GroupRole.Toolbar` mode; initially this is the first enabled button.
+ *
+ * - `GroupRole.Group` disables local keyboard navigation and leaves tab stops unmanaged. Without a
+ *   parent focus manager, buttons retain their natural tab order.
+ *
+ * - Switching from `GroupRole.Group` to `GroupRole.Toolbar` tries to restore the last focused
+ *   button as the tab stop, if possible.
+ *
  * - Both `GroupRole.Toolbar` and `GroupRole.Group` should have an accessible name supplied by the
  *   application via `aria-label` or `aria-labelledby`. Toolbar orientation is reflected in
  *   `aria-orientation`.
- * - Both emitted events are only triggered by user interactions and not by programmatic changes to
- *   any of the child buttons or the group itself.
+ *
  * - All `pressed` events triggered by the child buttons are propagated to the button group so that
- *   listeners on the group instead of the child buttons can respond to them.
+ *   listeners can listen on the group directly rather than on the individual buttons.
+ *
+ * - Both emitted events (`pressed` and `value`) are only triggered by user interactions and not by
+ *   programmatic changes to any of the child buttons or the group itself.
+ *
  * - `pressed` is dispatched before the button changes state; its details contain the intended
  *   state and `preventDefault()` cancels the change. `values()` and `selectionMode()` normalize
  *   synchronously, while direct `Pressed` assignments and child list changes are normalized by a
  *   `MutationObserver`. Synchronous event handlers may therefore observe an intermediate selection.
+ *
  * - `value` is emitted in a microtask after a user interaction and selection normalization.
  *   Interactions within the same batch are reported as one final change. Programmatic changes alone
  *   do not emit it, but changes made before a pending user interaction is processed may affect its
  *   payload or suppress the event. Use `Values` to read the normalized result of user interactions.
  */
 export class ButtonGroup<EventMap extends ButtonGroupEventMap = ButtonGroupEventMap> extends Div<Button | IconButton, EventMap> { // eslint-disable-line @typescript-eslint/no-unsafe-declaration-merging
-    #groupRole = GroupRole.Toolbar;
-    #originalGroupTabIndex?: string | null;
-    #selectionMode = SelectionMode.MULTIPLE;
-    #selectionObserver: MutationObserver;
+    #groupRole: GroupRole;
+    #selectionMode: SelectionMode;
+    #mutationObserver: MutationObserver;
     #onPressedFnc = this.#onPressed.bind(this) as EventListener;
     #onKeyDownFnc = this.#onKeyDown.bind(this);
     #onFocusInFnc = this.#onFocusIn.bind(this);
-    #tabStop?: Button | IconButton;
-    #originalTabIndexes = new Map<Button | IconButton, string | null>();
     #pendingUserChanges: { Button: Button | IconButton; Event: PressedEvent<Button | IconButton>; }[] = []; // eslint-disable-line jsdoc/require-jsdoc
+    #lastTabStop?: Button | IconButton;
 
     /**
      * Create ButtonGroup component.
      * @param buttons The buttons to be added to the button group.
      * @param selectionMode The selection behavior of the button group, determining how buttons can
-     * be/must be pressed.
-     * @param orientation The orientation of the button group.
-     * @param groupRole The semantic role and keyboard behavior. Defaults to Toolbar.
+     * be/must be pressed. Default: `SelectionMode.SINGLE_REQUIRED`.
+     * @param orientation The orientation of the button group. Default: `Orientation.HORIZONTAL`.
+     * @param groupRole The semantic role and keyboard behavior. Default: `GroupRole.Toolbar`.
      */
-    constructor(buttons: (Button | IconButton)[], selectionMode: SelectionMode = SelectionMode.MULTIPLE, orientation: Orientation = Orientation.HORIZONTAL, groupRole: GroupRole = GroupRole.Toolbar) {
+    constructor(buttons: (Button | IconButton)[], selectionMode: SelectionMode = SelectionMode.SINGLE_REQUIRED, orientation: Orientation = Orientation.HORIZONTAL, groupRole: GroupRole = GroupRole.Toolbar) {
         super();
-        this.#startMutationObserver();
         this.DOM.addEventListener("pressed", this.#onPressedFnc);
         this.DOM.addEventListener("keydown", this.#onKeyDownFnc);
         this.DOM.addEventListener("focusin", this.#onFocusInFnc);
-        for (const button of buttons) {
-            button.Pressed === undefined && (button.Pressed = false);
-        }
         this
             .orientation(orientation)
-            .groupRole(groupRole)
             .append(...buttons)
-            .selectionMode(selectionMode);
+            .groupRole(groupRole)
+            .selectionMode(selectionMode)
+            .#setTabStops();
+        this.#startMutationObserver();
     }
 
-    /** Get/set the semantic role and keyboard navigation behavior. */
+    /**
+     * Get all managed buttons. Managed buttons are those that have a `Pressed` state which is not
+     * `undefined` so they can be selected or deselected.
+     */
+    public get SelectableButtons(): (Button | IconButton)[] {
+        return this.Children.filter(button => this.DOM.contains(button.DOM) && button.Pressed !== undefined);
+    }
+
+    /**
+     * Get/set the semantic role. The role also determines the keyboard navigation behavior.
+     * `GroupRole.Toolbar` manages focus locally in the form of a 'roving tab index';
+     * `GroupRole.Group` leaves focus management to the application.
+     */
     public get GroupRole(): GroupRole {
         return this.#groupRole;
     }
@@ -176,32 +193,37 @@ export class ButtonGroup<EventMap extends ButtonGroupEventMap = ButtonGroupEvent
     }
 
     /**
-     * Set the semantic role and keyboard navigation behavior.
-     * @param v `GroupRole.Toolbar` manages focus locally; `GroupRole.Group` leaves focus management
-     * to the application.
+     * Set the semantic role. The role also determines the keyboard navigation behavior.
+     * @param v `GroupRole.Toolbar` manages focus locally in form of a 'roving tab index';
+     * `GroupRole.Group` leaves focus management to the application.
      * @returns This instance.
      */
     public groupRole(v: GroupRole): this {
-        if (this.#groupRole === GroupRole.Toolbar && v === GroupRole.Group) {
-            this.#restoreTabStops();
-        }
         this.#groupRole = v;
         this.role(v);
+        /**
+         * Re-apply the current orientation to ensure the correct type (ARIA based or not) and
+         * update the tab stops accordingly.
+         */
         this.orientation(this.Orientation);
-        if (v === GroupRole.Toolbar) {
-            this.#syncTabStops();
-        }
+        this.#setTabStops();
         return this;
     }
 
     /**
-     * Get/set the values of all 'selected' buttons in the group. When setting `Values`, the
-     * `Pressed` state of a button in the group is set to `true` only if the given array `v`
-     * contains the button's value. The resulting selection is adjusted to the current group
-     * selection style.
+     * Get/set the values of all buttons in the group. This will set the `Pressed` state of a button
+     * in the group to `true` only if the given array `v` contains the button's value. The resulting
+     * selection is adjusted to the current group selection style:
+     * - Moving from multiple-selection to single-selection will keep only the first of the
+     *   previously pressed buttons. If none were pressed, the first button is selected.
+     * - Setting multiple values in single-selection modes sets only the first matching button to
+     *   `Pressed`.
+     * - Setting an empty array will clear all selections except in required selection modes. In the
+     *   latter case, the first of the previously pressed buttons is kept selected or the first
+     *   button in the group is selected if none were previously pressed.
      */
     public get Values(): string[] {
-        return this.Children
+        return this.SelectableButtons
             .filter(button => button.Pressed)
             .map(button => button.Value);
     }
@@ -212,19 +234,25 @@ export class ButtonGroup<EventMap extends ButtonGroupEventMap = ButtonGroupEvent
 
     /**
      * Set the values of all buttons in the group. This will set the `Pressed` state of a button in
-     * the group to `true` only if the given array `v` contains the button's value. Single-selection
-     * modes keep the first matching button. If no value matches, the required modes keep the first
-     * previously pressed button, or select the first button if none was pressed.
+     * the group to `true` only if the given array `v` contains the button's value. The resulting
+     * selection is adjusted to the current group selection style:
+     * - Moving from multiple-selection to single-selection will keep only the first of the
+     *   previously pressed buttons. If none were pressed, the first button is selected.
+     * - Setting multiple values in single-selection modes sets only the first matching button to
+     *   `Pressed`.
+     * - Setting an empty array will clear all selections except in required selection modes. In the
+     *   latter case, the first of the previously pressed buttons is kept selected or the first
+     *   button in the group is selected if none were previously pressed.
      * @param v The array of values to be set for the buttons in the group.
      * @returns This instance.
      */
     public values(v: string[]): this {
-        const buttons = this.Children;
-        const previouslyPressed = buttons.find(button => button.Pressed === true);
-        for (const button of buttons) {
+        const selectable = this.SelectableButtons;
+        const previouslyPressed = selectable.find(button => button.Pressed === true);
+        for (const button of selectable) {
             button.Pressed = v.includes(button.Value);
         }
-        this.#normalizeSelection(buttons.some(button => button.Pressed === true) ? undefined : previouslyPressed);
+        this.#normalizeSelection(selectable.some(button => button.Pressed === true) ? undefined : previouslyPressed);
         return this;
     }
 
@@ -240,8 +268,8 @@ export class ButtonGroup<EventMap extends ButtonGroupEventMap = ButtonGroupEvent
     }
 
     /**
-     * Set the selection mode and normalize the current selection, even if the style is unchanged.
-     * @param v The new selection mode to be set for the button group.
+     * Set the selection mode of the button group.
+     * @param v The new selection mode.
      * @returns This instance.
      */
     public selectionMode(v: SelectionMode): this {
@@ -268,33 +296,36 @@ export class ButtonGroup<EventMap extends ButtonGroupEventMap = ButtonGroupEvent
     }
 
     /**
-     * Enable toggle behavior and enforce the current selection rules.
-     * @param preferred The changed button, which takes precedence when pressed in a
-     * single-selection mode, or is restored if unpressing it would leave a required group without a
-     * selection.
+     * Normalize the selected button by applying the current selection rules.
+     * @param preferred The button, which takes precedence when pressed in a single-selection mode,
+     * or is restored if unpressing it would leave a required group without a selection.
      */
     #normalizeSelection(preferred?: Button | IconButton): void {
         try {
-            const buttons = this.Children;
-            for (const button of buttons) {
-                button.Pressed === undefined && (button.Pressed = false);
+            const selectable = this.SelectableButtons;
+            const isSingleMode = this.#selectionMode === SelectionMode.SINGLE || this.#selectionMode === SelectionMode.SINGLE_REQUIRED;
+            if (preferred && !selectable.includes(preferred)) {
+                preferred = undefined;
             }
-            const single = this.#selectionMode === SelectionMode.SINGLE || this.#selectionMode === SelectionMode.SINGLE_REQUIRED;
-            const required = this.#selectionMode === SelectionMode.SINGLE_REQUIRED || this.#selectionMode === SelectionMode.MULTIPLE_REQUIRED;
-            const selected = preferred?.Pressed === true ? preferred : buttons.find(button => button.Pressed === true);
-            if (single && selected) {
-                for (const button of buttons) {
+            // The selected button is either the preferred one (if pressed) or the first pressed in the
+            // current array of selectable buttons.
+            const selected = preferred?.Pressed === true ? preferred : selectable.find(button => button.Pressed === true);
+            if (isSingleMode && selected) {
+                for (const button of selectable) {
+                    // Unpress all except the preferred/first pressed.
                     button !== selected && button.Pressed === true && (button.Pressed = false);
                 }
             }
+            const required = this.#selectionMode === SelectionMode.SINGLE_REQUIRED || this.#selectionMode === SelectionMode.MULTIPLE_REQUIRED;
+            // A selection is required but there is no button selected => use preferred or first button.
             if (required && !selected) {
-                const fallback = preferred ?? buttons[0];
+                const fallback = preferred ?? selectable[0];
                 fallback && (fallback.Pressed = true);
             }
         } finally {
-            this.#syncTabStops();
-            // Discard mutations produced by this normalization to avoid observer feedback loops.
-            this.#selectionObserver.takeRecords();
+            this.#setTabStops();
+            // Discard mutations to avoid observer feedback loops.
+            this.#mutationObserver?.takeRecords();
         }
     }
 
@@ -303,8 +334,8 @@ export class ButtonGroup<EventMap extends ButtonGroupEventMap = ButtonGroupEvent
      * from/to the group.
      */
     #startMutationObserver() {
-        this.#selectionObserver = new MutationObserver(records => {
-            const buttons = this.Children;
+        this.#mutationObserver = new MutationObserver(records => {
+            const buttons = this.SelectableButtons;
             const changed = records.findLast(record =>
                 record.attributeName === "aria-pressed"
                 && record.oldValue !== "true"
@@ -314,7 +345,7 @@ export class ButtonGroup<EventMap extends ButtonGroupEventMap = ButtonGroupEvent
                     && buttons.some(button => button.DOM === record.target));
             this.#normalizeSelection(buttons.find(button => button.DOM === changed?.target));
         });
-        this.#selectionObserver.observe(this.DOM, {
+        this.#mutationObserver.observe(this.DOM, {
             /* eslint-disable jsdoc/require-jsdoc */
             childList: true,
             subtree: true,
@@ -327,7 +358,7 @@ export class ButtonGroup<EventMap extends ButtonGroupEventMap = ButtonGroupEvent
 
     /**
      * Get the buttons currently available for keyboard navigation.
-     * @returns Enabled buttons without the HTML hidden attribute or computed `display: none`.
+     * @returns Focusable buttons.
      */
     #navigableButtons(): (Button | IconButton)[] {
         return this.Children.filter(button =>
@@ -335,130 +366,79 @@ export class ButtonGroup<EventMap extends ButtonGroupEventMap = ButtonGroupEvent
             && !button.ParentDisabled
             && !button.DOM.matches(":disabled")
             && !button.DOM.hidden
+            && button.DOM.ownerDocument.defaultView?.getComputedStyle(button.DOM).visibility !== "hidden"
             && button.DOM.ownerDocument.defaultView?.getComputedStyle(button.DOM).display !== "none"
+            && this.DOM.contains(button.DOM)
         );
     }
 
     /**
-     * Maintain one child tab stop and restore the original tabindex of removed buttons.
-     * @param preferred The button that has just received focus, if any.
+     * Set the tab stops for the buttons within the group based on the group role and the last
+     * stored tab stop.
+     * @returns This instance.
      */
-    #syncTabStops(preferred?: Button | IconButton): void {
-        if (this.#groupRole !== GroupRole.Toolbar) {
-            return;
-        }
-        const buttons = this.Children;
-        for (const [button, original] of this.#originalTabIndexes) {
-            if (!buttons.includes(button)) {
-                if (!button.Disposed) {
-                    if (button.Parent instanceof ButtonGroup && button.Parent.GroupRole === GroupRole.Toolbar) {
-                        // Preserve the original value when a button is moved between groups.
-                        button.Parent.#originalTabIndexes.set(button, original);
-                    } else {
-                        button.attrib("tabindex", original);
-                    }
-                }
-                this.#originalTabIndexes.delete(button);
-            }
-        }
+    #setTabStops(): this {
         const navigable = this.#navigableButtons();
-        const focused = navigable.find(button => button.DOM.contains(this.DOM.ownerDocument.activeElement));
-        this.#tabStop = preferred && navigable.includes(preferred)
-            ? preferred
-            : focused ?? (this.#tabStop && navigable.includes(this.#tabStop)
-                ? this.#tabStop
-                : navigable[0]);
-        if (this.#originalGroupTabIndex === undefined) {
-            this.#originalGroupTabIndex = this.DOM.getAttribute("tabindex");
+        if (this.#lastTabStop && !navigable.includes(this.#lastTabStop)) {
+            this.#lastTabStop = undefined;
         }
-        this.tabbable(false);
-        for (const button of buttons) {
-            if (!this.#originalTabIndexes.has(button)) {
-                this.#originalTabIndexes.set(button, button.DOM.getAttribute("tabindex"));
+        if (this.#groupRole === GroupRole.Toolbar) {
+            for (const button of navigable) {
+                button.Tabbable && button.tabbable(false);
             }
-            button.tabbable(button === this.#tabStop);
-        }
-    }
-
-    /** Restore the tab indices managed by the toolbar without changing focus or selection. */
-    #restoreTabStops(): void {
-        for (const [button, original] of this.#originalTabIndexes) {
-            if (!button.Disposed) {
-                if (button.Parent instanceof ButtonGroup && button.Parent !== this
-                    && button.Parent.GroupRole === GroupRole.Toolbar) {
-                    button.Parent.#originalTabIndexes.set(button, original);
-                } else {
-                    button.attrib("tabindex", original);
-                }
+            this.#lastTabStop === undefined && (this.#lastTabStop = navigable[0]);
+            this.#lastTabStop?.tabbable(true);
+        } else {
+            for (const button of navigable) {
+                !button.Tabbable && button.tabbable(true);
             }
         }
-        this.#originalTabIndexes.clear();
-        this.#tabStop = undefined;
-        if (this.#originalGroupTabIndex !== undefined) {
-            this.attrib("tabindex", this.#originalGroupTabIndex);
-            this.#originalGroupTabIndex = undefined;
-        }
+        return this;
     }
 
     /**
-     * Remember focus changes caused by keyboard navigation, pointer input or code.
+     * Remember the most recently focused button.
      * @param ev The focus event bubbling from a child button.
      */
     #onFocusIn(ev: FocusEvent): void {
-        if (this.#groupRole !== GroupRole.Toolbar) {
-            return;
-        }
         if (ev.target instanceof Node) {
             const target = ev.target;
             const button = this.Children.find(child => child.DOM.contains(target));
-            button && this.#syncTabStops(button);
+            if (button) {
+                this.#lastTabStop = button;
+                this.#setTabStops();
+            }
         }
     }
 
     /**
-     * Move focus along the group's orientation without changing the selection.
+     * Move focus along the group's orientation (without changing the selection).
      * @param ev The keyboard event bubbling from a child button.
      */
     #onKeyDown(ev: KeyboardEvent): void {
-        if (this.#groupRole !== GroupRole.Toolbar || ev.defaultPrevented || ev.altKey || ev.ctrlKey || ev.metaKey || ev.shiftKey || !(ev.target instanceof Node)) {
-            return;
+        if (this.#groupRole === GroupRole.Toolbar && ev.target instanceof Node) {
+            const buttons = this.#navigableButtons();
+            arrowKeyFocusCycle(
+                ev,
+                this,
+                buttons.findIndex(button => button.DOM.contains(<Node>ev.target)),
+                buttons
+            );
         }
-        if (this.Orientation === Orientation.NONE) {
-            return;
-        }
-        const horizontal = this.Orientation === Orientation.HORIZONTAL || this.Orientation === Orientation.ARIA_HORIZONTAL;
-        let step = ev.key === (horizontal ? "ArrowRight" : "ArrowDown")
-            ? 1
-            : ev.key === (horizontal ? "ArrowLeft" : "ArrowUp")
-                ? -1
-                : 0;
-        if (!step) {
-            return;
-        }
-        if (horizontal && this.DOM.ownerDocument.defaultView?.getComputedStyle(this.DOM).direction === "rtl") {
-            step = -step;
-        }
-        this.#syncTabStops();
-        const buttons = this.#navigableButtons();
-        const target = ev.target;
-        const index = buttons.findIndex(button => button.DOM.contains(target));
-        if (index < 0) {
-            return;
-        }
-        ev.preventDefault();
-        const next = buttons[(index + step + buttons.length) % buttons.length];
-        this.#syncTabStops(next);
-        next.focus();
     }
 
     /**
-     * Handle the pressed event for a button within the group. This code ensures, that at least one
-     * required button remains pressed, if the selection mode demands it.
+     * Handle the pressed event for a button within the group. This code ensures that at least one
+     * button remains pressed, if the selection mode is `SINGLE_REQUIRED` or `MULTIPLE_REQUIRED`.
      * @param ev The pressed event triggered by a button within the group.
      */
     #onPressed(ev: PressedEvent<Button | IconButton>) {
-        const button = this.Children.find(child => child.DOM === ev.target);
+        const selectable = this.SelectableButtons;
+        const button = selectable.find(child => child.DOM === ev.target);
         if (!button) {
+            return;
+        }
+        if (ev.defaultPrevented) {
             return;
         }
         const required = this.#selectionMode === SelectionMode.SINGLE_REQUIRED || this.#selectionMode === SelectionMode.MULTIPLE_REQUIRED;
@@ -466,17 +446,15 @@ export class ButtonGroup<EventMap extends ButtonGroupEventMap = ButtonGroupEvent
             button
             && required
             && ev.$.Pressed === false
-            && !this.Children.some(child => child !== button && child.Pressed === true)
+            && !selectable.some(child => child !== button && child.Pressed === true)
         ) {
             ev.preventDefault();
-        }
-        if (ev.defaultPrevented) {
             return;
         }
-        const before = this.Children.filter(child => child.Pressed === true);
-        const scheduled = this.#pendingUserChanges.length > 0;
+        const before = selectable.filter(child => child.Pressed === true);
+        const awaitingEvents = this.#pendingUserChanges.length > 0;
         this.#pendingUserChanges.push({ Button: button, Event: ev }); // eslint-disable-line jsdoc/require-jsdoc
-        if (!scheduled) {
+        if (!awaitingEvents) {
             queueMicrotask(() => {
                 const changes = this.#pendingUserChanges;
                 this.#pendingUserChanges = [];
@@ -484,7 +462,12 @@ export class ButtonGroup<EventMap extends ButtonGroupEventMap = ButtonGroupEvent
                     return;
                 }
                 const buttons = this.Children;
-                // Dispatch has finished: later handlers may also have cancelled the event.
+                /**
+                 * Dispatching events has finished, now find the last entry
+                 * - with an event that was not prevented and
+                 * - a button that is still part of the group's children and
+                 * - a button whose pressed state matches the event's announced pressed state.
+                 */
                 const changed = changes.findLast(change => !change.Event.defaultPrevented
                     && buttons.includes(change.Button)
                     && change.Button.Pressed === change.Event.$.Pressed);
@@ -492,7 +475,7 @@ export class ButtonGroup<EventMap extends ButtonGroupEventMap = ButtonGroupEvent
                     return;
                 }
                 this.#normalizeSelection(changed.Button);
-                const after = this.Children.filter(child => child.Pressed === true);
+                const after = this.SelectableButtons.filter(child => child.Pressed === true);
                 if (before.length !== after.length || before.some((child, index) => child !== after[index])) {
                     this.emit(new ButtonGroupValueEvent("value", this, { Value: this.Values })); // eslint-disable-line jsdoc/require-jsdoc
                 }
@@ -503,12 +486,10 @@ export class ButtonGroup<EventMap extends ButtonGroupEventMap = ButtonGroupEvent
     /** @inheritdoc */
     public override dispose(): void {
         this.#pendingUserChanges = [];
-        this.#selectionObserver.disconnect();
+        this.#mutationObserver.disconnect();
         this.DOM.removeEventListener("pressed", this.#onPressedFnc);
         this.DOM.removeEventListener("keydown", this.#onKeyDownFnc);
         this.DOM.removeEventListener("focusin", this.#onFocusInFnc);
-        this.#originalTabIndexes.clear();
-        this.#tabStop = undefined;
         super.dispose();
     }
 
@@ -517,8 +498,8 @@ export class ButtonGroup<EventMap extends ButtonGroupEventMap = ButtonGroupEvent
         mixinDOMProperties(
             this,
             OrientationAttr<HTMLDivElement>,
-            /** Overrides the accessor of the `OrientationAttr` mixin. */
-            ButtonGroupOrientationAttr
+            /** Overrides the `orientation()` function of the `OrientationAttr` mixin. */
+            AriaOrientationAttr
         );
     }
 }
@@ -535,13 +516,13 @@ export class ButtonGroupFactory<T> extends ComponentFactory<ButtonGroup> {
      * Create ButtonGroup component.
      * @param buttons The buttons to be added to the button group.
      * @param selectionMode The selection behavior of the button group, determining how buttons can
-     * be/must be pressed.
-     * @param orientation The orientation of the button group.
-     * @param groupRole The semantic role and keyboard behavior. Defaults to Toolbar.
+     * be/must be pressed. Default: `SelectionMode.SINGLE_REQUIRED`.
+     * @param orientation The orientation of the button group. Default: `Orientation.HORIZONTAL`.
+     * @param groupRole The semantic role and keyboard behavior. Default: `GroupRole.Toolbar`.
      * @param data Optional arbitrary data passed to the `setupComponent()` function of the factory.
      * @returns ButtonGroup component.
      */
-    public buttonGroup(buttons: (Button | IconButton)[], selectionMode: SelectionMode = SelectionMode.MULTIPLE, orientation: Orientation = Orientation.HORIZONTAL, groupRole: GroupRole = GroupRole.Toolbar, data?: T): ButtonGroup {
+    public buttonGroup(buttons: (Button | IconButton)[], selectionMode: SelectionMode = SelectionMode.SINGLE_REQUIRED, orientation: Orientation = Orientation.HORIZONTAL, groupRole: GroupRole = GroupRole.Toolbar, data?: T): ButtonGroup {
         return this.setupComponent(new ButtonGroup(buttons, selectionMode, orientation, groupRole), data);
     }
 }

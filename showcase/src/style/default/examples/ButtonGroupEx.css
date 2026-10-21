@@ -3,13 +3,12 @@
     .vts-button-group {
         .icon-button,
         .vts-icon-button {
-            width: 2.5rem;
+            width: 2rem;
             height: auto;
-            aspect-ratio: 1;
-            > .start,
-            > .end {
+            > .start {
+                /* Uses the 'Material Icons' font from Google. */
                 font-family: "MaterialIconsRounded";
-                font-size: 1.8rem;
+                font-size: 1.5rem;
                 /* line-height: 0; */
             }
         }
