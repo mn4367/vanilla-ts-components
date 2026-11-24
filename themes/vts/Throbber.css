@@ -6,8 +6,8 @@
     --throbber-track-color-disabled: color-mix(in srgb, var(--color-primary-light) 10%, transparent);
     --throbber-stroke-width: 15%;
     --throbber-animation: throbber-rotate360 1.25s linear infinite running;
-    /* `width` must be set explicitly on individual throbbers. */
-    /* width: <value>; */
+    /* `width`/`inline-size` must be set explicitly on individual throbbers. */
+    /* inline-size: <value>; */
     aspect-ratio: 1;
     margin: 0;
     padding: 0;
@@ -18,7 +18,7 @@
     /* `border-width` must be set explicitly on individual throbbers. A visually appealing value is
        `calc(<width> / 10)`. */
     /* border-width: <value>; */
-    border-bottom-color: transparent;
+    border-block-end-color: transparent;
     /* border-left-color: transparent; */
     visibility: hidden;
     &.active {

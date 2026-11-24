@@ -22,8 +22,8 @@
             flex-shrink: 0;
             margin: 0;
             padding: 0;
-            width: var(--dc-disclose-button-size);
-            height: var(--dc-disclose-button-size);
+            inline-size: var(--dc-disclose-button-size);
+            block-size: var(--dc-disclose-button-size);
             appearance: none;
             border: none;
             font-size: 0;

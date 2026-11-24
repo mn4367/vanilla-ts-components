@@ -21,7 +21,7 @@ import { Img, P } from "@vanilla-ts/dom";
 const example = new Img("./res/XPR15789.jpg")
     .width(3240)   // If possible, always set width and height
     .height(2160)  // explicitly to avoid layout shifts!
-    .style({ "width": "25rem", "height": "auto" })
+    .style({ inlineSize: "25rem", blockSize: "auto" })
     .loading("lazy");
 const p = new P("Of course it has to be a picture of a cat!")
     .style("textAlign", "center");
@@ -41,7 +41,7 @@ export class ImgEx extends BaseExample {
         const img = new Img("./res/XPR15789.jpg")
             .width(3240)
             .height(2160)
-            .style({ "width": "25rem", "height": "auto" })
+            .style({ inlineSize: "25rem", blockSize: "auto" })
             .loading("lazy");
         const p = new P("Of course it has to be a picture of a cat!")
             .style("textAlign", "center");

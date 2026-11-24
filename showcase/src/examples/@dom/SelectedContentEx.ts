@@ -37,7 +37,7 @@ const example = new Select([
 
 const log = new P("Select a fruit from the dropdown above.")
     .style({
-        width: "20rem",
+        inlineSize: "20rem",
         marginBlockStart: "1rem"
     });
 
@@ -75,7 +75,7 @@ export class SelectedContentEx extends BaseExample {
     protected override buildExample(): void {
         const log = new P("Select a fruit from the dropdown above.")
             .style({
-                width: "20rem",
+                inlineSize: "20rem",
                 marginBlockStart: "1rem"
             });
         const select = new Select([

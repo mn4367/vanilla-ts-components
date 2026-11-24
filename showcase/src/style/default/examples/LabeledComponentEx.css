@@ -3,7 +3,7 @@
         .canvas {
             .wide-label {
                 .lc-label {
-                    width: 15rem;
+                    inline-size: 15rem;
                     background: var(--black-5);
                 }
             }

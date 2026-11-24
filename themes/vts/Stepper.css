@@ -19,8 +19,8 @@
         &.hidden {
             visibility: hidden;
         }
-        width: 1.5rem;
-        height: 1.5rem;
+        inline-size: 1.5rem;
+        block-size: 1.5rem;
         background-color: transparent;
         border: none;
         background-repeat: no-repeat;

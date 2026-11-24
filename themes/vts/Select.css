@@ -10,12 +10,12 @@ select {
     --select-button-disabled: url('data:image/svg+xml;utf8,<svg xmlns="http://www.w3.org/2000/svg" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><rect width="24" height="24" style="stroke: none; fill: hsl(216, 92%, 73%); stroke-width: 0px;" rx="7" ry="7"/><polyline points="7.5 9.5 12 5 16.5 9.5" style="stroke: hsl(0, 0%, 100%);"/><polyline points="7.5 14.5 12 19 16.5 14.5" style="stroke: hsl(0, 0%, 100%);"/></svg>');
     --select-button-active: url('data:image/svg+xml;utf8,<svg xmlns="http://www.w3.org/2000/svg" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><rect width="24" height="24" style="stroke: none; fill: hsl(216, 92%, 58%); stroke-width: 0px;" rx="7" ry="7"/><polyline points="7.5 9.5 12 5 16.5 9.5" style="stroke: hsl(0, 0%, 100%);"/><polyline points="7.5 14.5 12 19 16.5 14.5" style="stroke: hsl(0, 0%, 100%);"/></svg>');
     --select-hr-block-margin: 0.5rem;
-    height: var(--input-height);
+    block-size: var(--input-height);
     margin: 0;
     padding: 0;
     border-radius: var(--input-border-radius);
     border: var(--input-border);
-    border-bottom: var(--input-border-dark);
+    border-block-end: var(--input-border-dark);
     background: var(--input-background);
     font-size: 1rem;
     color: var(--font-color);
@@ -26,11 +26,11 @@ select {
     &:disabled {
         color: var(--font-disabled-color);
         border: var(--input-disabled-border);
-        border-bottom: var(--input-disabled-border-dark);
+        border-block-end: var(--input-disabled-border-dark);
         background: var(--input-disabled-background);
     }
     &[multiple] {
-        height: auto;
+        block-size: auto;
         padding: var(--select-multiple-padding);
         overflow: auto;
         scrollbar-width: thin;
@@ -114,7 +114,7 @@ select {
 [disabled] select {
     color: var(--font-disabled-color);
     border: var(--input-disabled-border);
-    border-bottom: var(--input-disabled-border-dark);
+    border-block-end: var(--input-disabled-border-dark);
     background: var(--input-disabled-background);
     &:not([multiple]) {
         background: var(--select-button-disabled), linear-gradient(to bottom, var(--input-background), var(--input-background));

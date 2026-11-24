@@ -21,8 +21,8 @@ input[type="checkbox"]:not(.switch) {
     justify-content: center;
     /* Still broken in Safari TP 237, therefore uses `width` and `height` explicitly. */
     /* aspect-ratio: 1; */
-    width: var(--checkbox-size);
-    height: var(--checkbox-size);
+    inline-size: var(--checkbox-size);
+    block-size: var(--checkbox-size);
     margin: 0;
     padding: 0;
     border-radius: var(--checkbox-border-radius);
@@ -51,8 +51,8 @@ input[type="checkbox"]:not(.switch) {
             position: absolute;
             /* Still broken in Safari TP 237, therefore uses `width` and `height` explicitly. */
             /* aspect-ratio: 1; */
-            width: var(--checkbox-size);
-            height: var(--checkbox-size);
+            inline-size: var(--checkbox-size);
+            block-size: var(--checkbox-size);
             background: var(--checkbox-checked-checkmark-background);
             content: "";
         }
@@ -98,8 +98,8 @@ input[type="checkbox"].switch {
     align-items: center;
     /* Still broken in Safari TP 237, therefore uses `width` and `height` explicitly. */
     /* aspect-ratio: var(--switch-size-ratio); */
-    width: calc(var(--switch-size) * var(--switch-size-ratio));
-    height: var(--switch-size);
+    inline-size: calc(var(--switch-size) * var(--switch-size-ratio));
+    block-size: var(--switch-size);
     margin: 0;
     padding: 0;
     border: var(--switch-border);
@@ -121,8 +121,8 @@ input[type="checkbox"].switch {
         transition: var(--switch-transition);
         /* Still broken in Safari TP 237, therefore uses `width` and `height` explicitly. */
         /* aspect-ratio: 1; */
-        width: calc(var(--switch-size) - var(--2px));
-        height: calc(var(--switch-size) - var(--2px));
+        inline-size: calc(var(--switch-size) - var(--2px));
+        block-size: calc(var(--switch-size) - var(--2px));
         background: var(--switch-button-background);
         border-radius: 50%;
         content: "";

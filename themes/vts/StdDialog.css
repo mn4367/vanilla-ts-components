@@ -10,7 +10,7 @@
             inset-inline-start: calc(-1 * var(--base-size));
             inset-block-start: calc(-1 * var(--base-size));
             margin-block-end: calc(-1 * var(--base-size));
-            width: calc(100% + 2 * var(--base-size));
+            inline-size: calc(100% + 2 * var(--base-size));
             padding: var(--base-size-half) var(--base-size);
             background-color: lightgray;
             > p {
@@ -42,7 +42,7 @@
             margin-inline-end: var(--base-size-half);
         }
         > .separator {
-            min-width: calc(var(--base-size) + var(--base-size-half));
+            min-inline-size: calc(var(--base-size) + var(--base-size-half));
         }
     }
     &.vertical > .content > .stddlg-btn-bar {
@@ -52,27 +52,27 @@
             margin-block-end: var(--base-size-half);
         }
         > .separator {
-            min-height: calc(var(--base-size) + var(--base-size-half));
+            min-block-size: calc(var(--base-size) + var(--base-size-half));
         }
     }
     /* Predefined standard dialogs */
     &.confirm,
     &.msg-dlg,
     &.yes-no {
-        max-width: 30rem;
+        max-inline-size: 30rem;
         /* > .content {} */
     }
     &.query-input {
-        max-width: 85vw;
+        max-inline-size: 85vw;
         > .content {
             > input[type=text] {
-                width: 100%;
+                inline-size: 100%;
             }
             > input[type=number] {
-                width: 6rem;
+                inline-size: 6rem;
             }
             > textarea {
-                max-width: 100%;
+                max-inline-size: 100%;
             }
         }
     }

@@ -3,14 +3,14 @@
         display: flex;
         flex-direction: row;
         align-items: center;
-        min-height: 8rem;
+        min-block-size: 8rem;
         padding: var(--base-size);
         .icon-button + .icon-button {
             margin-inline-start: 1rem;
         }
         .icon-button {
             &.vertical {
-                height: auto;
+                block-size: auto;
                 padding-block: var(--3px);
                 /* align-self: center; */
                 &.single-icon {
@@ -29,8 +29,8 @@
                 color: transparent;
                 &:not(.empty) {
                     /* Make room for icons. */
-                    width: 1.2rem;
-                    /* height: 1.2rem; */
+                    inline-size: 1.2rem;
+                    /* block-size: 1.2rem; */
                     aspect-ratio: 1;
                 }
             }

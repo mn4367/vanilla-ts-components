@@ -57,7 +57,7 @@ const exampleCSS = `
     padding: 0;
     > li {
         > button.regular {
-            width: 5rem;
+            inline-size: 5rem;
         }
     }
 }

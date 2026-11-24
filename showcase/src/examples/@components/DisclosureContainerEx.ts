@@ -77,8 +77,8 @@ const css = `
 /* Custom design CSS */
 .disclosure-container {
     > .header-container > .disclose.icon-button.custom-design {
-        width: 1.4rem;
-        height: 1.4rem;
+        inline-size: 1.4rem;
+        block-size: 1.4rem;
         border-radius: 50%;
         font-family: monospace;
         font-size: 1rem;
@@ -87,8 +87,8 @@ const css = `
         background: hsl(216, 92%, 63%);
         clip-path: none;
         > .phrase {
-            width: 100%;
-            height: 100%;
+            inline-size: 100%;
+            block-size: 100%;
             display: flex;
             align-items: center;
             justify-content: center;

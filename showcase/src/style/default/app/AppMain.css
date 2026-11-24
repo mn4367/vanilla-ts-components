@@ -2,9 +2,9 @@
     flex-grow: 1;
     flex-shrink: 0;
     > .splitter {
-        height: 100%;
+        block-size: 100%;
         > .start {
-            width: 18rem;
+            inline-size: 18rem;
             background-color: var(--panel-background-color-light);
         }
     }

@@ -26,15 +26,15 @@ html:has(dialog[open].modal) {
     flex-direction: column;
     inset-block-start: 0;
     inset-block-end: 0;
-    width: fit-content;
-    height: fit-content;
+    inline-size: fit-content;
+    block-size: fit-content;
     /*
-     * !! `min-width`/`min-height` should always be adapted to the size of the respective dialog.
-     * They also __must__ be given as a _numeric_ CSS values, otherwise resizing the dialog doesn't
-     * work properly!.
+     * !! `min-width`/`min-height`/`min-inline-size`/`min-block-size` should always be adapted to
+     * the size of the respective dialog. They also __must__ be given as a _numeric_ CSS values,
+     * otherwise resizing the dialog doesn't work properly!.
      */
-    min-width: 5rem;
-    min-height: 5rem;
+    min-inline-size: 5rem;
+    min-block-size: 5rem;
     overflow: hidden;
     margin: 0;
     padding: var(--dlg-padding);
@@ -77,6 +77,10 @@ html:has(dialog[open].modal) {
         }
     }
     /* #region Resizers. */
+    /*
+     * Not using logical CSS properties like `inset-block-start` or `inset-inline-start` simplifies
+     * sizing and positioning.
+     */
     > [class*="rs-"] {
         position: absolute;
         margin: 0;
@@ -102,7 +106,7 @@ html:has(dialog[open].modal) {
     }
     > [class*="rs-n"],
     > [class*="rs-s"] {
-        height: var(--dlg-resizer-size);
+        block-size: var(--dlg-resizer-size);
     }
     > .rs-ne,
     > .rs-e,
@@ -110,7 +114,7 @@ html:has(dialog[open].modal) {
     > .rs-sw,
     > .rs-w,
     > .rs-nw {
-        width: var(--dlg-resizer-size);
+        inline-size: var(--dlg-resizer-size);
     }
     > .rs-n,
     > .rs-s {

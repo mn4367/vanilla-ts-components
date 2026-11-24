@@ -30,12 +30,12 @@ const options: SelectChild[] = [
 
 const example = new Select(options)
     .value("cherry")
-    .style("width", "8rem")
+    .style("inlineSize", "8rem")
     .on("change", () => log.phrase("Selected fruit (value): ", new Em(example.Value)));
 
 const log = new P("Select a fruit from the dropdown above.")
     .style({
-        width: "20rem",
+        inlineSize: "20rem",
         marginBlockStart: "1rem"
     });
 
@@ -74,12 +74,12 @@ const example = new Select()
         new Option("Dragonfruit").value("dragonfruit"),
         new Option("Eggplant").value("eggplant")
     ])
-    .style("width", "10rem")
+    .style("inlineSize", "10rem")
     .on("change", updateLog);
 
 const log = new P("Select fruits from the list above.")
     .style({
-        width: "20rem",
+        inlineSize: "20rem",
         marginBlockStart: "1rem"
     });
 
@@ -112,19 +112,19 @@ export class SelectEx extends BaseExample {
         ];
         const log = new P("Select a fruit from the dropdown above.")
             .style({
-                width: "20rem", marginBlockStart: "1rem"
+                inlineSize: "20rem", marginBlockStart: "1rem"
             });
         function updateSingleLog(): void {
             log.phrase("Selected fruit (value): ", new Em(select.Value));
         }
         const select = new Select(options)
             .value("cherry")
-            .style("width", "10rem")
+            .style("inlineSize", "10rem")
             .on("change", updateSingleLog);
         //
         const logMultiple = new P("Select fruits from the list above.")
             .style({
-                width: "20rem",
+                inlineSize: "20rem",
                 marginBlockStart: "1rem"
             });
         function updateMultipleLog(): void {
@@ -144,7 +144,7 @@ export class SelectEx extends BaseExample {
                 new Option("Dragonfruit").value("dragonfruit"),
                 new Option("Eggplant").value("eggplant")
             ])
-            .style("width", "10rem")
+            .style("inlineSize", "10rem")
             .on("change", updateMultipleLog);
 
         this.append(

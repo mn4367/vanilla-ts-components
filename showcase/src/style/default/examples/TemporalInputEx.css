@@ -5,7 +5,7 @@
             > div {
                 > .temporal-input-type {
                     display: inline-block;
-                    width: 18rem;
+                    inline-size: 18rem;
                 }
             }
         }

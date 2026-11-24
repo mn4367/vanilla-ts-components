@@ -33,7 +33,7 @@ const dataList = new DataList(
 const example = new TextInput()
     .attrib("list", dataList.ID)
     .placeholder("Choose or enter a city")
-    .style("width", "12rem");
+    .style("inlineSize", "12rem");
 
 new VTS_App(document.body).append(example, dataList);
 \`\`\`
@@ -57,7 +57,7 @@ export class DataListEx extends BaseExample {
         const textInput = new TextInput()
             .attrib("list", dataList.ID)
             .placeholder("Choose or enter a city")
-            .style("width", "12rem");
+            .style("inlineSize", "12rem");
         this.append(
             this.markdown(intro),
             this.example([

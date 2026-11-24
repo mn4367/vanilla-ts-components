@@ -5,7 +5,7 @@
         .disclose {
             /* &::before {
                 display: inline-block;
-                width: 0.7rem;
+                inline-size: 0.7rem;
                 aspect-ratio: 1;
                 border-inline-end: 2px solid gray;
                 content: "";
@@ -20,11 +20,11 @@
     > .header-container * {
         cursor: pointer;
     }
-    /* Fixes a problem with `position: sticky;` and `top: 0;` in WebKit (see below). */
+    /* Fixes a problem with `position: sticky;` and `inset-block-start: 0;` in WebKit (see below). */
     transform: translate(0);
     > .header-container {
         position: sticky;
-        top: 0;
+        inset-block-start: 0;
         padding-block-start: var(--base-size-half);
         padding-block-end: var(--base-size-half);
         z-index: 10;
@@ -41,7 +41,7 @@
             }
         }
         > .header-content {
-            width: 100%;
+            inline-size: 100%;
             padding-inline: var(--base-size-quarter);
             .header-text {
                 font-size: smaller;

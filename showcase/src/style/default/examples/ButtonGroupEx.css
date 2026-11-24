@@ -3,8 +3,8 @@
     .vts-button-group {
         .icon-button,
         .vts-icon-button {
-            width: 2rem;
-            height: auto;
+            inline-size: 2rem;
+            block-size: auto;
             > .start {
                 /* Uses the 'Material Icons' font from Google. */
                 font-family: "MaterialIconsRounded";

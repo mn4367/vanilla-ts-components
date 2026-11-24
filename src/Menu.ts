@@ -626,7 +626,9 @@ export class PopupMenu<EventMap extends PopupMenuEventMap = PopupMenuEventMap> e
             .style({
                 /* eslint-disable jsdoc/require-jsdoc */
                 left: null,
-                top: null
+                top: null,
+                insetInlineStart: null,
+                insetBlockStart: null,
                 /* eslint-enable */
             });
         this.lastFocusedElement instanceof HTMLElement && this.lastFocusedElement.focus();
@@ -683,8 +685,8 @@ export class PopupMenu<EventMap extends PopupMenuEventMap = PopupMenuEventMap> e
         // Initial position of the popup menu.
         this.style({
             /* eslint-disable jsdoc/require-jsdoc */
-            left: `${position?.x}px`,
-            top: `${position?.y}px`
+            insetInlineStart: `${position?.x}px`,
+            insetBlockStart: `${position?.y}px`
             /* eslint-enable */
         });
         /**
@@ -693,10 +695,10 @@ export class PopupMenu<EventMap extends PopupMenuEventMap = PopupMenuEventMap> e
          */
         const rect = this.DOM.getBoundingClientRect();
         if ((window.scrollX + rect.left + rect.width) > layoutViewportWidth) {
-            this.style("left", `${layoutViewportWidth - rect.width}px`);
+            this.style("insetInlineStart", `${layoutViewportWidth - rect.width}px`);
         }
         if ((window.scrollY + rect.top + rect.height) > layoutViewportHeight) {
-            this.style("top", `${layoutViewportHeight - rect.height}px`);
+            this.style("insetBlockStart", `${layoutViewportHeight - rect.height}px`);
         }
     }
 

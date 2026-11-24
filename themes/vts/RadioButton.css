@@ -21,8 +21,8 @@ input[type="radio"] {
     justify-content: center;
     /* Still broken in Safari TP 237, therefore uses `width` and `height` explicitly. */
     /* aspect-ratio: 1; */
-    width: var(--radiobutton-size);
-    height: var(--radiobutton-size);
+    inline-size: var(--radiobutton-size);
+    block-size: var(--radiobutton-size);
     margin: 0;
     padding: 0;
     border-radius: var(--radiobutton-border-radius);
@@ -44,7 +44,7 @@ input[type="radio"] {
         &::after {
             display: block;
             position: absolute;
-            width: var(--radiobutton-size);
+            inline-size: var(--radiobutton-size);
             aspect-ratio: 1;
             content: "";
         }

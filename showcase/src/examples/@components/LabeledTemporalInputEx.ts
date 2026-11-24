@@ -172,7 +172,7 @@ export class LabeledTemporalInputEx extends BaseExample {
                 new P("Current value: ", value = new Code(this.#lTemporalInput.Value))
                     .style({
                         marginBlock: "0.5rem 0",
-                        width: "20rem"
+                        inlineSize: "20rem"
                     })
             ]),
             this.markdown("### Configuration"),

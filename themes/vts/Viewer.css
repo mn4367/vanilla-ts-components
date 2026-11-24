@@ -1,6 +1,14 @@
 :root {
+    --viewer-border: var(--1px) solid var(--black-100);
+    --viewer-background: var(--panel-background-color-light);
+    --viewer-toolbar-gap: 1.5rem;
+    --viewer-toolbar-opacity: 0.5;
+    --viewer-toolbar-background: white;
+    --viewer-toolbar-text-color: var(--font-color);
+    --viewer-toolbar-border-radius: calc(var(--base-size-half) + var(--base-size-quarter));
+    --viewer-toolbar-hidden-border: var(--2px) solid var(--input-focused-outline-color);
+    --viewer-toolbar-transition: opacity 100ms ease-in;
     /* All images are red, the color can be changed with, for example `hue-rotate`. */
-    --toolbar-hidden-border: var(--2px) solid var(--input-focused-outline-color);
     --zoom-in: url("data:image/svg+xml;base64,PD94bWwgdmVyc2lvbj0iMS4wIiBlbmNvZGluZz0idXRmLTgiPz4KPHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHZpZXdCb3g9IjAgMCA1MTIgNTEyIj4KICA8cGF0aCBkPSJNNDE2IDIwOGMwIDQ1LjktMTQuOSA4OC4zLTQwIDEyMi43TDUwMi42IDQ1Ny40YzEyLjUgMTIuNSAxMi41IDMyLjggMCA0NS4zcy0zMi44IDEyLjUtNDUuMyAwTDMzMC43IDM3NmMtMzQuNCAyNS4yLTc2LjggNDAtMTIyLjcgNDBDOTMuMSA0MTYgMCAzMjIuOSAwIDIwOFM5My4xIDAgMjA4IDBTNDE2IDkzLjEgNDE2IDIwOHpNMTg0IDI5NmMwIDEzLjMgMTAuNyAyNCAyNCAyNHMyNC0xMC43IDI0LTI0bDAtNjQgNjQgMGMxMy4zIDAgMjQtMTAuNyAyNC0yNHMtMTAuNy0yNC0yNC0yNGwtNjQgMCAwLTY0YzAtMTMuMy0xMC43LTI0LTI0LTI0cy0yNCAxMC43LTI0IDI0bDAgNjQtNjQgMGMtMTMuMyAwLTI0IDEwLjctMjQgMjRzMTAuNyAyNCAyNCAyNGw2NCAwIDAgNjR6IiBzdHlsZT0iZmlsbDogcmdiKDI1NSwgMCwgMCk7Ii8+Cjwvc3ZnPg==");
     --zoom-out: url("data:image/svg+xml;base64,PD94bWwgdmVyc2lvbj0iMS4wIiBlbmNvZGluZz0idXRmLTgiPz4KPHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHZpZXdCb3g9IjAgMCA1MTIgNTEyIj4KICA8cGF0aCBkPSJNIDQxNiAyMDggQyA0MTYgMjUzLjkgNDAxLjEgMjk2LjMgMzc2IDMzMC43IEwgNTAyLjYgNDU3LjQgQyA1MTUuMSA0NjkuOSA1MTUuMSA0OTAuMiA1MDIuNiA1MDIuNyBDIDQ5MC4xIDUxNS4yIDQ2OS44IDUxNS4yIDQ1Ny4zIDUwMi43IEwgMzMwLjcgMzc2IEMgMjk2LjMgNDAxLjIgMjUzLjkgNDE2IDIwOCA0MTYgQyA5My4xIDQxNiAwIDMyMi45IDAgMjA4IEMgMCA5My4xIDkzLjEgMCAyMDggMCBDIDMyMi45IDAgNDE2IDkzLjEgNDE2IDIwOCBaIE0gMTg0IDIzMiBMIDIzMiAyMzIgTCAyOTYgMjMyIEMgMzA5LjMgMjMyIDMyMCAyMjEuMyAzMjAgMjA4IEMgMzIwIDE5NC43IDMwOS4zIDE4NCAyOTYgMTg0IEwgMjMyIDE4NCBMIDE4NCAxODQgTCAxMjAgMTg0IEMgMTA2LjcgMTg0IDk2IDE5NC43IDk2IDIwOCBDIDk2IDIyMS4zIDEwNi43IDIzMiAxMjAgMjMyIEwgMTg0IDIzMiBaIiBzdHlsZT0iZmlsbDogcmdiKDI1NSwgMCwgMCk7Ii8+Cjwvc3ZnPg==");
     --zoom-fit: url("data:image/svg+xml;base64,PD94bWwgdmVyc2lvbj0iMS4wIiBlbmNvZGluZz0idXRmLTgiPz4KPHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHZpZXdCb3g9IjAgMCA1MTIgNTEyIj4KICA8cGF0aCBkPSJNMjc4LjYgOS40Yy0xMi41LTEyLjUtMzIuOC0xMi41LTQ1LjMgMGwtNjQgNjRjLTEyLjUgMTIuNS0xMi41IDMyLjggMCA0NS4zczMyLjggMTIuNSA0NS4zIDBsOS40LTkuNEwyMjQgMjI0bC0xMTQuNyAwIDkuNC05LjRjMTIuNS0xMi41IDEyLjUtMzIuOCAwLTQ1LjNzLTMyLjgtMTIuNS00NS4zIDBsLTY0IDY0Yy0xMi41IDEyLjUtMTIuNSAzMi44IDAgNDUuM2w2NCA2NGMxMi41IDEyLjUgMzIuOCAxMi41IDQ1LjMgMHMxMi41LTMyLjggMC00NS4zbC05LjQtOS40TDIyNCAyODhsMCAxMTQuNy05LjQtOS40Yy0xMi41LTEyLjUtMzIuOC0xMi41LTQ1LjMgMHMtMTIuNSAzMi44IDAgNDUuM2w2NCA2NGMxMi41IDEyLjUgMzIuOCAxMi41IDQ1LjMgMGw2NC02NGMxMi41LTEyLjUgMTIuNS0zMi44IDAtNDUuM3MtMzIuOC0xMi41LTQ1LjMgMGwtOS40IDkuNEwyODggMjg4bDExNC43IDAtOS40IDkuNGMtMTIuNSAxMi41LTEyLjUgMzIuOCAwIDQ1LjNzMzIuOCAxMi41IDQ1LjMgMGw2NC02NGMxMi41LTEyLjUgMTIuNS0zMi44IDAtNDUuM2wtNjQtNjRjLTEyLjUtMTIuNS0zMi44LTEyLjUtNDUuMyAwcy0xMi41IDMyLjggMCA0NS4zbDkuNCA5LjRMMjg4IDIyNGwwLTExNC43IDkuNCA5LjRjMTIuNSAxMi41IDMyLjggMTIuNSA0NS4zIDBzMTIuNS0zMi44IDAtNDUuM2wtNjQtNjR6IiBzdHlsZT0iZmlsbDogcmdiKDI1NSwgMCwgMCk7Ii8+Cjwvc3ZnPg==");
@@ -13,8 +21,8 @@
     position: relative;
     margin: 0;
     padding: 0;
-    background-color: var(--panel-background-color-light);
-    border: var(--1px) solid black;
+    background-color: var(--viewer-background);
+    border: var(--viewer-border);
     &.top,
     &.bottom {
         flex-direction: column;
@@ -23,21 +31,33 @@
     &.end {
         flex-direction: row;
     }
+    &.disabled,
+    &[disabled] {
+        > .toolbar {
+            > span {
+                color: var(--font-disabled-color);
+            }
+            > .zoom-in-out,
+            > .zoom-fit {
+                opacity: 0.64;
+            }
+        }
+    }
     > .toolbar {
         position: static;
         display: flex;
-        gap: 1.5rem;
+        gap: var(--viewer-toolbar-gap);
         flex-grow: 0;
         align-items: center;
         justify-items: center;
-        background-color: white;
+        background: var(--viewer-toolbar-background);
         border: var(--input-border);
-        opacity: 0.5;
-        transition: opacity 100ms ease-in;
+        opacity: var(--viewer-toolbar-opacity);
+        transition: var(--viewer-toolbar-transition);
         z-index: 2;
         &:hover {
             opacity: 1;
-            transition: opacity 100ms ease-in;
+            transition: var(--viewer-toolbar-transition);
         }
         /* Zoom in/out/fit/fit width/fit height. */
         > .zoom-in-out,
@@ -45,8 +65,8 @@
             display: flex;
             gap: 0.5rem;
             > .zoom-button {
-                width: 1.4rem;
-                height: 1.4rem;
+                inline-size: 1.4rem;
+                block-size: 1.4rem;
                 background-color: transparent;
                 border: none;
                 background-repeat: no-repeat;
@@ -60,7 +80,7 @@
                 }
                 &:hover:not([disabled]) {
                     opacity: 1;
-                    transition: 100ms ease-in;
+                    transition: var(--viewer-toolbar-transition);
                 }
             }
             > .btn-zoom-in {
@@ -82,19 +102,13 @@
         /* Example for styling a separator component. */
         > .stepper > .separator,
         /* Index of item. */
-        > .item-index {
-            flex-grow: 0;
-            padding: 0;
-            text-align: center;
-            color: var(--font-color);
-            white-space: nowrap;
-        }
+        > .item-index,
         /* Current zoom level. */
         > .zoom-level {
             flex-grow: 0;
             padding: 0;
             text-align: center;
-            color: var(--font-color);
+            color: var(--viewer-toolbar-text-color);
             white-space: nowrap;
         }
         /* Zoom range input. */
@@ -106,12 +120,13 @@
             opacity: 0;
             &:hover {
                 opacity: 1;
-                transition: opacity 100ms ease-in;
+                transition: var(--viewer-toolbar-transition);
             }
         }
         &.top,
         &.bottom {
             > .toolbar {
+                /* Using `left` and `translate` is easier in RTL than logical properties. */
                 left: 50%;
                 transform: translateX(-50%);
             }
@@ -119,45 +134,36 @@
         &.start,
         &.end {
             > .toolbar {
+                /* Using `top` and `translate` is easier in RTL than logical properties. */
                 top: 50%;
                 transform: translateY(-50%);
             }
         }
-        &.top:not(.empty):not(.omit-toolbar) {
-            border-top: var(--toolbar-hidden-border);
-        }
         &.top > .toolbar {
-            top: 0;
-        }
-        &.bottom:not(.empty):not(.omit-toolbar) {
-            border-bottom: var(--toolbar-hidden-border);
+            inset-block-start: 0;
         }
         &.bottom > .toolbar {
-            bottom: 0;
+            inset-block-end: 0;
         }
-        &.start:not(:dir(rtl)):not(.empty):not(.omit-toolbar) {
-            border-left: var(--toolbar-hidden-border);
+        &.start > .toolbar {
+            inset-inline-start: 0;
         }
-        &.start:dir(rtl):not(.empty):not(.omit-toolbar) {
-            border-right: var(--toolbar-hidden-border);
+        &.end > .toolbar {
+            inset-inline-end: 0;
         }
-        &.start > .toolbar:not(:dir(rtl)) {
-            left: 0;
-        }
-        &.start > .toolbar:dir(rtl) {
-            right: 0;
-        }
-        &.end:not(:dir(rtl)):not(.empty):not(.omit-toolbar) {
-            border-right: var(--toolbar-hidden-border);
-        }
-        &.end:dir(rtl):not(.empty):not(.omit-toolbar) {
-            border-left: var(--toolbar-hidden-border);
-        }
-        &.end > .toolbar:not(:dir(rtl)) {
-            right: 0;
-        }
-        &.end > .toolbar:dir(rtl) {
-            left: 0;
+        &:not(.empty):not(.omit-toolbar) {
+            &.top {
+                border-block-start: var(--viewer-toolbar-hidden-border);
+            }
+            &.bottom {
+                border-block-end: var(--viewer-toolbar-hidden-border);
+            }
+            &.start:not(.empty):not(.omit-toolbar) {
+                border-inline-start: var(--viewer-toolbar-hidden-border);
+            }
+            &.end {
+                border-inline-end: var(--viewer-toolbar-hidden-border);
+            }
         }
     }
     &.top,
@@ -167,33 +173,33 @@
             justify-content: center;
             margin: 0 auto;
             padding: 0.35rem 1rem;
-            width: min-content;
-            height: 2.6rem;
+            inline-size: min-content;
+            block-size: 2.6rem;
             > .zoom-in-out,
             > .zoom-fit {
                 flex-direction: row;
             }
             /* Example for styling a separator component. */
             > .stepper > .separator {
-                width: 4rem;
+                inline-size: 4rem;
             }
             > .item-index {
-                width: 4.4rem;
+                inline-size: 4.4rem;
             }
             > .zoom-level {
-                width: 4.2rem;
+                inline-size: 4.2rem;
             }
         }
     }
     &.top > .toolbar {
-        border-top: none;
-        border-bottom-left-radius: 0.75rem;
-        border-bottom-right-radius: 0.75rem;
+        border-block-start: none;
+        border-end-start-radius: var(--viewer-toolbar-border-radius);
+        border-end-end-radius: var(--viewer-toolbar-border-radius);
     }
     &.bottom > .toolbar {
-        border-bottom: none;
-        border-top-left-radius: 0.75rem;
-        border-top-right-radius: 0.75rem;
+        border-block-end: none;
+        border-start-start-radius: var(--viewer-toolbar-border-radius);
+        border-start-end-radius: var(--viewer-toolbar-border-radius);
     }
     &.start,
     &.end {
@@ -202,62 +208,35 @@
             justify-content: center;
             margin: auto 0;
             padding: 1rem 0.35rem;
-            width: 2.6rem;
-            height: min-content;
+            inline-size: 2.6rem;
+            block-size: min-content;
             > .zoom-in-out,
             > .zoom-fit {
                 flex-direction: column;
             }
             /* Example for styling a separator component. */
             > .stepper > .separator {
-                height: 4rem;
+                /* Not `block-size` because of `writing-mode: vertical-rl`. */
+                inline-size: 4rem;
                 writing-mode: vertical-rl;
             }
             > .item-index {
-                height: 4.4rem;
+                /* Not `block-size` because of `writing-mode: vertical-rl`. */
+                inline-size: 4.4rem;
                 writing-mode: vertical-rl;
             }
             > .zoom-level {
-                height: 4.2rem;
+                /* Not `block-size` because of `writing-mode: vertical-rl`. */
+                inline-size: 4.2rem;
                 writing-mode: vertical-rl;
             }
             /* > .zoom-range {} */
         }
     }
-    &.end > .toolbar {
-        &:not(:dir(rtl)) {
-            border-right: none;
-            border-top-left-radius: 0.75rem;
-            border-bottom-left-radius: 0.75rem;
-        }
-        &:dir(rtl) {
-            border-left: none;
-            border-top-right-radius: 0.75rem;
-            border-bottom-right-radius: 0.75rem;
-        }
-        /* Example for styling a separator component. */
-        > .stepper > .separator:dir(rtl) {
-            transform: rotate(180deg);
-        }
-        > .item-index:dir(rtl) {
-            transform: rotate(180deg);
-        }
-        > .zoom-level:dir(rtl) {
-            transform: rotate(180deg);
-        }
-        /* > .zoom-range {} */
-    }
     &.start > .toolbar {
-        &:not(:dir(rtl)) {
-            border-left: none;
-            border-top-right-radius: 0.75rem;
-            border-bottom-right-radius: 0.75rem;
-        }
-        &:dir(rtl) {
-            border-right: none;
-            border-top-left-radius: 0.75rem;
-            border-bottom-left-radius: 0.75rem;
-        }
+        border-inline-start: none;
+        border-start-end-radius: var(--viewer-toolbar-border-radius);
+        border-end-end-radius: var(--viewer-toolbar-border-radius);
         /* Example for styling a separator component. */
         > .stepper > .separator {
             transform: rotate(180deg);
@@ -277,6 +256,22 @@
         }
         > .zoom-level:dir(rtl) {
             transform: rotate(0deg);
+        }
+        /* > .zoom-range {} */
+    }
+    &.end > .toolbar {
+        border-inline-end: none;
+        border-start-start-radius: var(--viewer-toolbar-border-radius);
+        border-end-start-radius: var(--viewer-toolbar-border-radius);
+        /* Example for styling a separator component. */
+        > .stepper > .separator:dir(rtl) {
+            transform: rotate(180deg);
+        }
+        > .item-index:dir(rtl) {
+            transform: rotate(180deg);
+        }
+        > .zoom-level:dir(rtl) {
+            transform: rotate(180deg);
         }
         /* > .zoom-range {} */
     }
@@ -322,24 +317,24 @@
         .viewer-item-component.fit {} */
         /* img.viewer-item-component {
             &.fit {
-                width: 100%;
-                height: 100%;
+                inline-size: 100%;
+                block-size: 100%;
                 object-fit: contain;
             }
             &.fit-width {
-                width: 100%;
+                inline-size: 100%;
                 object-fit: contain;
             }
             &.fit-height {
-                height: 100%;
+                block-size: 100%;
                 object-fit: contain;
             }
         } */
     }
     > .throbber {
         position: absolute;
-        width: 5rem;
-        height: 5rem;
+        inline-size: 5rem;
+        block-size: 5rem;
         inset-inline-start: calc(50% - 2.5rem);
         inset-block-start: calc(50% - 2.5rem);
         border-width: calc(5rem / 8);
@@ -360,29 +355,48 @@
             z-index: 1000;
         }
         &::before {
-            width: 100%;
-            top: 50%;
-            height: 0;
-            border-bottom: 1px solid black;
+            inline-size: 100%;
+            inset-block-start: 50%;
+            block-size: 0;
+            border-block-end: 1px solid black;
         }
         &::after {
-            height: 100%;
-            left: 50%;
-            width: 0;
-            border-right: 1px solid black;
+            block-size: 100%;
+            inset-inline-start: 50%;
+            inline-size: 0;
+            border-inline-end: 1px solid black;
         }
         > .pointer-dot {
             position: absolute;
-            width: 1rem;
-            height: 1rem;
+            inline-size: 1rem;
+            block-size: 1rem;
             border-radius: 0.5rem;
             background-color: red;
             transform: translateX(-50%) translateY(-50%);
             z-index: 1000;
+        }
+        > .pointer-dot:dir(rtl) {
+            transform: translateX(50%) translateY(-50%);
         }
     }
     &:not(.debug) > .pointer-dot {
         display: none;
     }
 
+}
+.disabled .viewer,
+:disabled .viewer,
+[disabled] .viewer,
+.disabled .vts-viewer,
+:disabled .vts-viewer,
+[disabled] .vts-viewer {
+    > .toolbar {
+        > span {
+            color: var(--font-disabled-color);
+        }
+        > .zoom-in-out,
+        > .zoom-fit {
+            opacity: 0.64;
+        }
+    }
 }

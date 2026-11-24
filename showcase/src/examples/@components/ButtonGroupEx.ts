@@ -114,8 +114,8 @@ const CSS = `
 .vts-button-group {
     .icon-button,
     .vts-icon-button {
-        width: 2rem;
-        height: auto;
+        inline-size: 2rem;
+        block-size: auto;
         > .start {
             font-family: "MaterialIconsRounded";
             font-size: 1.5rem;

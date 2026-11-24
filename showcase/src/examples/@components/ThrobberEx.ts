@@ -28,13 +28,13 @@ const classic = new Throbber()
     .addClass("throbber") // Use default styling
     // Increase/decrease \`borderWidth\` in CSS or at runtime for a thicker/thinner
     // outer throbber ring. A visually appealing value is \`calc(<width> / 10)\`.
-    .style({ width: "4rem", borderWidth: "0.4rem" });
+    .style({ inlineSize: "4rem", borderWidth: "0.4rem" });
 
 const modern = new Throbber()
     .addClass("throbber", "modern") // 'modern' => Use alternate styling
     // Increase/decrease the variable \`--throbber-stroke-width\` in CSS or
     // at runtime for a thicker/thinner outer throbber ring.
-    .style("width", "4rem");
+    .style("inlineSize", "4rem");
 
 const example = new Div(
     new Div(new P("Classic"), classic)
@@ -70,10 +70,10 @@ export class ThrobberEx extends BaseExample {
 
         this.#throbbers = [
             classic = $.throbber()
-                .style({ width: "4rem", borderWidth: "0.4rem" }),
+                .style({ inlineSize: "4rem", borderWidth: "0.4rem" }),
             modern = $.throbber()
                 .addClass("modern")
-                .style("width", "4rem")
+                .style("inlineSize", "4rem")
         ];
 
         this.append(

@@ -30,7 +30,7 @@ const content = new Div(
         new P(\`\${index + 1}. Content that extends beyond the visible width of the container.\`)
     )
 )
-    .style("width", "max-content");
+    .style("inlineSize", "max-content");
 
 const scrollContainer = new ScrollContainer(true, true)
     .addClass("scroll-container")
@@ -79,7 +79,7 @@ export class ScrollContainerEx extends BaseExample {
                 new P(`${index + 1}. Content that extends beyond the visible width of the container.`)
             )
         )
-            .style("width", "max-content");
+            .style("inlineSize", "max-content");
 
         this.#scrollContainer = $.scrollContainer(true, true)
             .style({

@@ -66,7 +66,7 @@ function getTemporalInput(type: TemporalType): Div {
     }
     return new Div(
         // The CSS for \`.temporal-input-type\` could be something like
-        // \`display: inline-block; width: 20rem;\`
+        // \`display: inline-block; inline-size: 20rem;\`
         new Code("TemporalType." + typeName).addClass("temporal-input-type"),
         new TemporalInput(tt)
     );

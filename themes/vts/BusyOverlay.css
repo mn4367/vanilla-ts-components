@@ -4,10 +4,10 @@
     --busy-overlay-backdrop-color: hsla(0 0% 0% / 0.1);
     --busy-overlay-size: 5rem;
     padding: 0;
-    width: 100%;
-    height: 100%;
-    max-width: initial;
-    max-height: initial;
+    inline-size: 100%;
+    block-size: 100%;
+    max-inline-size: initial;
+    max-block-size: initial;
     border: none;
     outline: none;
     background-color: var(--busy-overlay-backdrop-color);
@@ -19,19 +19,19 @@
     }
     > .content {
         display: flex;
-        width: 100%;
-        height: 100%;
+        inline-size: 100%;
+        block-size: 100%;
         padding: 1rem;
         > .busy-indicator {
             display: block;
             margin: auto;
-            width: var(--busy-overlay-size);
-            height: var(--busy-overlay-size);
+            inline-size: var(--busy-overlay-size);
+            block-size: var(--busy-overlay-size);
             border-radius: 50%;
             border-style: solid;
             border-width: calc(var(--busy-overlay-size) / 10);
             border-color: var(--busy-overlay-color);
-            border-bottom-color: transparent;
+            border-block-end-color: transparent;
             animation: busy-indicator-rotate 1.25s linear infinite running;
         }
     }

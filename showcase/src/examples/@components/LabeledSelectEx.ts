@@ -37,7 +37,7 @@ const example = new LabeledSelect("Fruits", options)
 
 const log = new P("Select a fruit from the dropdown above.")
     .style({
-        width: "20rem",
+        inlineSize: "20rem",
         marginBlockStart: "1rem"
     });
 
@@ -81,7 +81,7 @@ const example = new LabeledSelect("Fruits")
 
 const log = new P("Select fruits from the list above.")
     .style({
-        width: "20rem",
+        inlineSize: "20rem",
         marginBlockStart: "1rem"
     });
 
@@ -117,7 +117,7 @@ export class LabeledSelectEx extends BaseExample {
         ];
         const log = new P("Select a fruit from the dropdown above.")
             .style({
-                width: "20rem",
+                inlineSize: "20rem",
                 marginBlockStart: "1rem"
             });
         this.#lInput = $.labeledSelect("Fruits", options)
@@ -127,7 +127,7 @@ export class LabeledSelectEx extends BaseExample {
 
         const logMultiple = new P("Select fruits from the list above.")
             .style({
-                width: "20rem",
+                inlineSize: "20rem",
                 marginBlockStart: "1rem"
             });
         const updateMultipleLog = (): void => {

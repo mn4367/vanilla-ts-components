@@ -4,7 +4,7 @@ import { Div } from "@vanilla-ts/dom";
 
 /**
  * The splitter area which is affected by dragging the splitter handle. Dragging the handle sets the
- * CSS style setting `width`/`height` _only on this area_, not on the opposite area.\
+ * CSS style setting `inlineSize`/`blockSize` _only on this area_, not on the opposite area.\
  * Default: `SplitterRefArea.START`.
  */
 export enum SplitterActiveArea {
@@ -353,8 +353,8 @@ export class Splitter<EventMap extends SplitterEventMap = SplitterEventMap> exte
     protected _end: Div;
     protected activeArea: Div;
     protected activeAreaFixed: boolean;
-    protected sizeProp: CSSPropertyNames = "width";
-    protected minSizeProp: CSSPropertyNames = "minWidth";
+    protected sizeProp: CSSPropertyNames = "inlineSize";
+    protected minSizeProp: CSSPropertyNames = "minInlineSize";
     protected clientSizeProp: "clientWidth" | "clientHeight" = "clientWidth";
     protected startMinSize = 0;
     protected endMinSize = 0;
@@ -629,15 +629,15 @@ export class Splitter<EventMap extends SplitterEventMap = SplitterEventMap> exte
         if (!this.isVisible()) {
             return;
         }
-        const activeAreaPercentage = this.activeArea.Style.width.endsWith("%");
+        const activeAreaPercentage = this.activeArea.Style.inlineSize.endsWith("%");
         const handleSize = this._handle.DOM[this.clientSizeProp];
         const oppositeMinSize = this._options.ActiveArea === SplitterActiveArea.START
             ? this.endMinSize
             : this.startMinSize;
         let minsize: number;
-        if (this._options.ActiveArea === SplitterActiveArea.START && this._start.Style.minWidth.endsWith("%") && activeAreaPercentage
-            || this._options.ActiveArea === SplitterActiveArea.END && this._end.Style.minWidth.endsWith("%") && activeAreaPercentage) {
-            const percentage = parseFloat(this.activeArea.Style.width.slice(0, -1));
+        if (this._options.ActiveArea === SplitterActiveArea.START && this._start.Style.minInlineSize.endsWith("%") && activeAreaPercentage
+            || this._options.ActiveArea === SplitterActiveArea.END && this._end.Style.minInlineSize.endsWith("%") && activeAreaPercentage) {
+            const percentage = parseFloat(this.activeArea.Style.inlineSize.slice(0, -1));
             minsize = 100 / (100 - percentage) * oppositeMinSize + handleSize;
         } else {
             // minsize = this.activeArea.DOM[this.clientSizeProp] + oppositeMinSize + handleSize;
@@ -645,7 +645,7 @@ export class Splitter<EventMap extends SplitterEventMap = SplitterEventMap> exte
         }
         this.style({
             /* eslint-disable jsdoc/require-jsdoc */
-            [this._options.Horizontal ? "minHeight" : "minWidth"]: null,
+            [this._options.Horizontal ? "minBlockSize" : "minInlineSize"]: null,
             [this.minSizeProp]: minsize + "px"
             /* eslint-enable */
         });
@@ -707,20 +707,24 @@ export class Splitter<EventMap extends SplitterEventMap = SplitterEventMap> exte
                 /* eslint-disable jsdoc/require-jsdoc */
                 width: null,
                 height: null,
+                inlineSize: null,
+                blockSize: null,
                 minWidth: null,
-                minHeight: null
+                minHeight: null,
+                minInlineSize: null,
+                minBlockSize: null
                 /* eslint-enable */
             });
         });
         if (this._options.Horizontal) {
             this.replaceClass("vertical", "horizontal");
-            this.sizeProp = "width";
-            this.minSizeProp = "minWidth";
+            this.sizeProp = "inlineSize";
+            this.minSizeProp = "minInlineSize";
             this.clientSizeProp = "clientWidth";
         } else {
             this.replaceClass("horizontal", "vertical");
-            this.sizeProp = "height";
-            this.minSizeProp = "minHeight";
+            this.sizeProp = "blockSize";
+            this.minSizeProp = "minBlockSize";
             this.clientSizeProp = "clientHeight";
         }
         this._start.style(this.minSizeProp, this._options.StartMinSize);

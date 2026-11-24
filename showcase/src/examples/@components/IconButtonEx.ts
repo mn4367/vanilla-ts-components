@@ -114,7 +114,7 @@ const cssBackgroundImages = `
         color: transparent;
         &:not(.empty) {
             /* Make room for icons. */
-            width: 1.2rem;
+            inline-size: 1.2rem;
             aspect-ratio: 1;
         }
     }

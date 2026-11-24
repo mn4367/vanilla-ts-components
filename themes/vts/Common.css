@@ -24,6 +24,15 @@ dialog {
     /* text-rendering: var(--text-rendering); */
     outline: none;
 }
+.visually-hidden {
+    clip-path: inset(100%);
+    clip: rect(1px, 1px, 1px, 1px);
+    block-size: 1px;
+    overflow: hidden;
+    position: absolute;
+    white-space: nowrap;
+    inline-size: 1px;
+}
 /* input[type="date"], */
 /* input[type="datetime-local"], */
 input[type="email"],
@@ -185,8 +194,8 @@ img[disabled] {
 /* #endregion. */
 
 hr {
-    width: 100%;
+    inline-size: 100%;
     border: none;
-    height: var(--1px);
+    block-size: var(--1px);
     background: var(--border-color);
 }

@@ -38,7 +38,7 @@ const example = new Div(
     new Text("="),
     output = new Output()
         .for("range-output number-output")
-        .style("width", "3rem"),
+        .style("inlineSize", "3rem"),
 )
     .on("input", updateOutput)
     .style({
@@ -85,7 +85,7 @@ export class OutputEx extends BaseExample {
                     new Text("="),
                     output = new Output()
                         .for("range-output number-output")
-                        .style("width", "3rem"),
+                        .style("inlineSize", "3rem"),
                 )
                     .on("input", updateOutput)
                     .style({

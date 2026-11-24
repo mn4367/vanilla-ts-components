@@ -10,7 +10,7 @@
         --btn-border-radius: var(--6px);
         --btn-border-width: var(--1px);
         --btn-border: var(--btn-border-width) solid var(--black-20);
-        --btn-border-bottom: var(--1px) solid var(--black-35);
+        --btn-border-block-end: var(--1px) solid var(--black-35);
         --btn-background: var(--black-0);
         --btn-active-background: var(--black-5);
         --btn-default-border: var(--1px) solid transparent;
@@ -20,7 +20,7 @@
         --btn-default-disabled-background: linear-gradient(var(--color-primary-light), var(--color-primary-lighter));
         --btn-default-color: var(--black-0);
         --btn-disabled-border: var(--1px) solid var(--black-5);
-        --btn-disabled-border-bottom: var(--1px) solid var(--black-15);
+        --btn-disabled-border-block-end: var(--1px) solid var(--black-15);
         --btn-disabled-background: var(--black-0);
         --btn-disabled-font-color: var(--font-disabled-color);
         --btn-warn-font-color: var(--color-warn);
@@ -31,18 +31,18 @@
         position: relative;
         /* margin: var(--btn-margin); */
         padding-inline: var(--btn-padding-inline);
-        height: var(--btn-regular-height);
+        block-size: var(--btn-regular-height);
         font-size: var(--btn-font-size);
         color: var(--btn-font-color);
         border-radius: var(--btn-border-radius);
         border: var(--btn-border);
-        border-bottom: var(--btn-border-bottom);
+        border-block-end: var(--btn-border-block-end);
         background: var(--btn-background);
         box-shadow: none;
         &.disabled,
         &:disabled {
             border: var(--btn-disabled-border);
-            border-bottom: var(--btn-disabled-border-bottom);
+            border-block-end: var(--btn-disabled-border-block-end);
             background: var(--btn-disabled-background);
             color: var(--btn-disabled-font-color);
         }
@@ -50,7 +50,7 @@
             background: var(--btn-active-background);
         }
         &.default {
-            height: var(--btn-regular-default-height);
+            block-size: var(--btn-regular-default-height);
             border: var(--btn-default-border);
             background: var(--btn-default-background);
             color: var(--btn-default-color);
@@ -92,7 +92,7 @@
     :disabled button,
     [disabled] button {
         border: var(--btn-disabled-border);
-        border-bottom: var(--btn-disabled-border-bottom);
+        border-block-end: var(--btn-disabled-border-block-end);
         background: var(--btn-disabled-background);
         color: var(--btn-disabled-font-color);
         &.default {

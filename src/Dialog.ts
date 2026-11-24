@@ -899,8 +899,8 @@ export class Dialog<Child extends FlowContent = FlowContent, EventMap extends Di
      * @returns This instance.
      */
     protected placeDlg(offset: { X: number; Y: number; }, width?: number, height?: number): this { // eslint-disable-line jsdoc/require-jsdoc
-        width !== undefined && this.style("width", width + "px");
-        height !== undefined && this.style("height", height + "px");
+        width !== undefined && this.style("inlineSize", width + "px");
+        height !== undefined && this.style("blockSize", height + "px");
         this
             .style({
                 /* eslint-disable jsdoc/require-jsdoc */

@@ -186,9 +186,9 @@ export class BusyOverlayEx extends BaseExample {
             this.markdown(intro),
             this.markdown("### Examples"),
             this.properties(
-                btnBusy1, new Span("\u2003Show for 3 seconds").style({ "display": "inline-block", "height": "2rem" }), new Br(),
-                btnBusy2, new Span("\u2003Show for max. 3 seconds (cancelable with 'Esc')").style({ "display": "inline-block", "height": "2rem" }), new Br(),
-                btnBusy3, new Span("\u2003Show for 3 seconds after a delay of 500 ms") //.style({ "display": "inline-block", "height": "2rem" }), new Br()
+                btnBusy1, new Span("\u2003Show for 3 seconds").style({ display: "inline-block", blockSize: "2rem" }), new Br(),
+                btnBusy2, new Span("\u2003Show for max. 3 seconds (cancelable with 'Esc')").style({ display: "inline-block", blockSize: "2rem" }), new Br(),
+                btnBusy3, new Span("\u2003Show for 3 seconds after a delay of 500 ms") //.style({ display: "inline-block", blockSize: "2rem" }), new Br()
             ),
             this.markdown(example),
             this.markdown(example2),

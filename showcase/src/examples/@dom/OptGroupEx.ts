@@ -45,12 +45,12 @@ const example = new Select([
     )
 ])
     .value("tokyo")
-    .style("width", "10rem")
+    .style("inlineSize", "10rem")
     .on("change", () => log.phrase("Selected city (value): ", new Em(example.Value)));
 
 const log = new P("Select a city from the grouped dropdown above.")
     .style({
-        width: "25rem",
+        inlineSize: "25rem",
         marginBlockStart: "1rem"
     });
 
@@ -105,12 +105,12 @@ const example = new Select()
             new Option("Tokyo").value("tokyo").selected(true)
         )
     ])
-    .style("width", "10rem")
+    .style("inlineSize", "10rem")
     .on("change", updateLog);
 
 const log = new P("Select one or more cities from the list above.")
     .style({
-        width: "25rem",
+        inlineSize: "25rem",
         marginBlockStart: "1rem"
     });
 
@@ -136,7 +136,7 @@ export class OptGroupEx extends BaseExample {
     protected override buildExample(): void {
         const log = new P("Select a city from the grouped dropdown above.")
             .style({
-                width: "25rem",
+                inlineSize: "25rem",
                 marginBlockStart: "1rem"
             });
         const select = new Select([
@@ -165,11 +165,11 @@ export class OptGroupEx extends BaseExample {
             )
         ])
             .value("tokyo")
-            .style("width", "10rem")
+            .style("inlineSize", "10rem")
             .on("change", () => log.phrase("Selected city (value): ", new Em(select.Value)));
         const logMultiple = new P("Select one or more cities from the list above.")
             .style({
-                width: "25rem",
+                inlineSize: "25rem",
                 marginBlockStart: "1rem"
             });
         const selectMultiple = new Select()
@@ -200,7 +200,7 @@ export class OptGroupEx extends BaseExample {
                     new Option("Tokyo").value("tokyo").selected(true)
                 )
             ])
-            .style("width", "10rem")
+            .style("inlineSize", "10rem")
             .on("change", () => {
                 const values = Array.from(selectMultiple.SelectedOptions, option => option.Value);
                 logMultiple.phrase(

@@ -4,7 +4,7 @@ style for native DOM input elements. `Input.css` has to be included in order to 
 here work correctly.
 */
 input[type="email"] {
-    height: var(--input-height);
+    block-size: var(--input-height);
     margin: 0;
     padding-inline: var(--input-text-inline-padding);
     padding-block: 0;
@@ -12,7 +12,7 @@ input[type="email"] {
     /* padding-block: var(--input-text-block-padding); */
     border-radius: var(--input-border-radius);
     border: var(--input-border);
-    border-bottom: var(--input-border-dark);
+    border-block-end: var(--input-border-dark);
     background: var(--input-background);
     font-size: 1rem;
     color: var(--font-color);
@@ -23,7 +23,7 @@ input[type="email"] {
     &:disabled {
         color: var(--font-disabled-color);
         border: var(--input-disabled-border);
-        border-bottom: var(--input-disabled-border-dark);
+        border-block-end: var(--input-disabled-border-dark);
         background: var(--input-disabled-background);
     }
 }

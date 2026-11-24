@@ -1,13 +1,13 @@
 .example {
-    /* width: 100%;
-    height: 100%; */
+    /* inline-size: 100%;
+    block-size: 100%; */
     > .content {
         > .example-content {
             display: flex;
             flex-direction: column;
             margin-inline: auto;
-            max-width: 60rem;
-            min-width: 30rem;
+            max-inline-size: 60rem;
+            min-inline-size: 30rem;
             > .md {
                 h2 {
                     margin-block-start: 0;
@@ -49,7 +49,7 @@
                         }
                         position: sticky;
                         inset-block-start: -1.5rem;
-                        left: 100%;
+                        inset-inline-start: 100%;
                         line-height: normal;
                         z-index: 1;
                         opacity: 0;
@@ -84,17 +84,10 @@
                     flex-direction: row;
                     align-items: center;
                     gap: 1rem;
-                    top: 0;
-                    &:dir(ltr) {
-                        right: 0;
-                        border-top-right-radius: var(--border-radius-large);
-                        border-bottom-left-radius: var(--border-radius-large);
-                    }
-                    &:dir(rtl) {
-                        left: 0;
-                        border-top-left-radius: var(--border-radius-large);
-                        border-bottom-right-radius: var(--border-radius-large);
-                    }
+                    inset-block-start: 0;
+                    inset-inline-end: 0;
+                    border-start-end-radius: var(--border-radius-large);
+                    border-end-start-radius: var(--border-radius-large);
                     padding: var(--base-size-half) var(--base-size);
                     background: var(--panel-background-color-light);
                     > * {
@@ -108,7 +101,7 @@
                     background: white;
                 }
                 > div:has(hr) {
-                    /* width: 100%; */
+                    /* inline-size: 100%; */
                 }
             }
             > .example-properties {
@@ -124,10 +117,10 @@
                 > .labeled-number-input,
                 > .labeled-select {
                     > .lc-label {
-                        width: 9rem;
+                        inline-size: 9rem;
                     }
                     > .lc-component {
-                        width: 9rem;
+                        inline-size: 9rem;
                     }
                 }
             }
