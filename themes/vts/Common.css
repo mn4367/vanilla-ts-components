@@ -24,17 +24,23 @@ dialog {
     /* text-rendering: var(--text-rendering); */
     outline: none;
 }
+/* Make something 'invisible'. `sr-only` is identical to `visually-hidden` but should be used
+   explicitly to keep text readable for screen readers only. */
+.sr-only,
 .visually-hidden {
     clip-path: inset(100%);
     clip: rect(1px, 1px, 1px, 1px);
+    inline-size: 1px;
     block-size: 1px;
+    border: none;
+    padding: 0;
+    margin: 0;
     overflow: hidden;
     position: absolute;
     white-space: nowrap;
-    inline-size: 1px;
 }
-/* input[type="date"], */
-/* input[type="datetime-local"], */
+input[type="date"],
+input[type="datetime-local"],
 input[type="email"],
 input[type="month"],
 input[type="number"],
@@ -42,9 +48,9 @@ input[type="password"],
 input[type="search"],
 input[type="tel"],
 input[type="text"],
-/* input[type="time"], */
+input[type="time"],
 input[type="url"],
-/* input[type="week"], */
+input[type="week"],
 textarea {
     -webkit-user-select: text;
     user-select: text;
@@ -148,6 +154,239 @@ img.disabled,
 img[disabled] {
     filter: contrast(0.6) opacity(0.8);
 }
+hr {
+    inline-size: 100%;
+    border: none;
+    block-size: var(--1px);
+    background: var(--border-color);
+}
+/* #endregion */
+
+/* #region Tooltips */
+[id^="__TOOLTIPS__"] {
+    /* Manadatory! Therefore already set in the code. */
+    /* display: contents; */
+    > .__tooltip__ {
+        padding: var(--tooltip-padding);
+        font-size: var(--tooltip-font-size);
+        border: var(--tooltip-border);
+        border-radius: var(--tooltip-border-radius);
+        color: var(--tooltip-color);
+        background: var(--tooltip-background);
+        box-shadow: var(--tooltip-box-shadow);
+        /*  */
+        --_tooltip-viewport-padding: max(0px, var(--tooltip-viewport-padding, 4px));
+        --_tooltip-anchor-gap: var(--tooltip-gap);
+        position: fixed;
+        box-sizing: border-box;
+        inline-size: max-content;
+        block-size: max-content;
+        max-inline-size: min(var(--tooltip-max-inline-size, 100%), calc(100% - 2 * var(--_tooltip-viewport-padding)));
+        max-block-size: min(var(--tooltip-max-block-size, 100%), calc(100% - 2 * var(--_tooltip-viewport-padding)));
+        overflow: auto;
+        overflow-wrap: anywhere;
+        &.tt-tether:popover-open {
+            /* Depth is how far the shape sticks out from the tooltip. It adds to the gap.
+               Half-width is how far the shape extends to either side of where it meets the tooltip.
+               This keeps it away from the corners.” The default diamond/arrow uses half its
+               diagonal for both. */
+            --_tooltip-tether-half-diagonal: calc(var(--tooltip-tether-size) / 1.41421356237);
+            --_tooltip-anchor-gap: calc(var(--tooltip-gap) + var(--tooltip-tether-depth, var(--_tooltip-tether-half-diagonal)));
+            --_tooltip-tether-guard: min(50%, calc(var(--tooltip-tether-half-width, var(--_tooltip-tether-half-diagonal)) + var(--tooltip-border-radius, 0px)));
+            --_tooltip-tether-position: clamp(var(--_tooltip-tether-guard),
+                    var(--_tooltip-tether-offset),
+                    calc(100% - var(--_tooltip-tether-guard)));
+            display: flex;
+            flex-direction: column;
+            overflow: visible;
+            > .__tooltip-content__ {
+                min-block-size: 0;
+                overflow: auto;
+            }
+            &[data-tether-side]::before {
+                content: "";
+                position: absolute;
+                box-sizing: border-box;
+                inline-size: var(--tooltip-tether-size);
+                aspect-ratio: 1;
+                background: var(--tooltip-background);
+                border-top: var(--tooltip-border);
+                border-left: var(--tooltip-border);
+                transform: translate(-50%, -50%) rotate(var(--_tooltip-tether-rotation));
+                pointer-events: none;
+            }
+            &[data-tether-side="top"]::before {
+                --_tooltip-tether-rotation: 45deg;
+                top: calc(0px - var(--_tooltip-tether-edge));
+                left: var(--_tooltip-tether-position);
+            }
+            &[data-tether-side="bottom"]::before {
+                --_tooltip-tether-rotation: 225deg;
+                top: calc(100% + var(--_tooltip-tether-edge));
+                left: var(--_tooltip-tether-position);
+            }
+            &[data-tether-side="left"]::before {
+                --_tooltip-tether-rotation: -45deg;
+                top: var(--_tooltip-tether-position);
+                left: calc(0px - var(--_tooltip-tether-edge));
+            }
+            &[data-tether-side="right"]::before {
+                --_tooltip-tether-rotation: 135deg;
+                top: var(--_tooltip-tether-position);
+                left: calc(100% + var(--_tooltip-tether-edge));
+            }
+        }
+    }
+}
+/* Uncomment the CSS block below to preview a 20px-wide, 5px-deep tab on tooltips where the class
+   `tt-tether` has been set on its owner. The box is centered on the tooltip edge, so its height is
+   twice the depth and only the outward half is painted. The 45° rotation which is defined above in
+   the various `data-tether-*` selectors and which is unwanted here is simply reset (subtracted). */
+/*
+[id^="__TOOLTIPS__"] > .__tooltip__.tt-tether:popover-open {
+    --tooltip-tether-depth: 5px;
+    --tooltip-tether-half-width: 10px;
+    &[data-tether-side]::before {
+        inline-size: calc(2 * var(--tooltip-tether-half-width));
+        block-size: calc(2 * var(--tooltip-tether-depth));
+        border: 0;
+        clip-path: inset(0 0 50% 0 round 2px 2px 0 0);
+        transform: translate(-50%, -50%) rotate(calc(var(--_tooltip-tether-rotation) - 45deg));
+    }
+}
+*/
+@supports (inset-inline-start: anchor(self-start)) and (position-try-fallbacks: --vts-tooltip-inline-end) {
+    [id^="__TOOLTIPS__"] {
+        > .__tooltip__ {
+            --_tooltip-side-room: sign(50% - anchor(center, 50%));
+            position-anchor: auto;
+            inset: var(--_tooltip-viewport-padding);
+            margin: 0;
+            inset-inline-start: max(var(--_tooltip-viewport-padding), anchor(self-start, 0px));
+            inset-block-start: max(var(--_tooltip-viewport-padding), calc(anchor(self-end, 0px) + var(--_tooltip-anchor-gap)));
+            justify-self: unsafe self-start;
+            align-self: unsafe self-start;
+            position-try-fallbacks:
+                --vts-tooltip-inline-end,
+                flip-block,
+                --vts-tooltip-inline-end flip-block,
+                --vts-tooltip-beside,
+                --vts-tooltip-viewport;
+            &.tt-top-start,
+            &.tt-top-center,
+            &.tt-top-end {
+                inset-block-start: var(--_tooltip-viewport-padding);
+                inset-block-end: max(var(--_tooltip-viewport-padding), calc(anchor(self-start, 0px) + var(--_tooltip-anchor-gap)));
+                align-self: unsafe self-end;
+            }
+            &.tt-top-center,
+            &.tt-bottom-center {
+                inset-inline-start: var(--_tooltip-viewport-padding);
+                justify-self: anchor-center;
+                position-try-fallbacks: flip-block, --vts-tooltip-beside, --vts-tooltip-viewport;
+            }
+            &.tt-top-end,
+            &.tt-bottom-end {
+                inset-inline-start: var(--_tooltip-viewport-padding);
+                inset-inline-end: max(var(--_tooltip-viewport-padding), anchor(self-end, 0px));
+                justify-self: unsafe self-end;
+                position-try-fallbacks:
+                    --vts-tooltip-inline-start,
+                    flip-block,
+                    --vts-tooltip-inline-start flip-block,
+                    --vts-tooltip-beside,
+                    --vts-tooltip-viewport;
+            }
+            /* If less than one third of an owner is visible at a viewport block edge and the
+               tooltip is set to appear beside it, a centered placement above or below the owner is
+               calculated. Clipping by other ancestors does not count toward the threshold. */
+            &:is(.tt-start-start, .tt-start-center, .tt-start-end, .tt-end-start, .tt-end-center, .tt-end-end) {
+                /* `anchor()` measures from the edge of the inset being resolved. Sort the distances
+                   so the same calculation works on both block edges. */
+                --_tooltip-owner-near: min(anchor(self-start, 0px), anchor(self-end, 0px));
+                --_tooltip-owner-far: max(anchor(self-start, 0px), anchor(self-end, 0px));
+                --_tooltip-owner-visible: max(0px, min(100%, var(--_tooltip-owner-far)) - max(0px, var(--_tooltip-owner-near)));
+                --_tooltip-owner-clipped: calc(max(0, sign((var(--_tooltip-owner-far) - var(--_tooltip-owner-near)) / 3 - var(--_tooltip-owner-visible))) * max(0, sign(var(--_tooltip-owner-visible))) * max(0, sign(100% - var(--_tooltip-owner-visible))));
+                /* Make side attempts fail the fit test when the threshold is met.
+                   The perpendicular and final attempts reset both block insets. */
+                --_tooltip-side-inset: calc(var(--_tooltip-viewport-padding) + 100% * var(--_tooltip-owner-clipped));
+                inset-block: var(--_tooltip-side-inset);
+            }
+            &.tt-end-start,
+            &.tt-end-center,
+            &.tt-end-end {
+                inset-inline-start: max(var(--_tooltip-viewport-padding), calc(anchor(self-end, 0px) + var(--_tooltip-anchor-gap)));
+            }
+            &.tt-start-start,
+            &.tt-start-center,
+            &.tt-start-end {
+                inset-inline-start: var(--_tooltip-viewport-padding);
+                inset-inline-end: max(var(--_tooltip-viewport-padding), calc(anchor(self-start, 0px) + var(--_tooltip-anchor-gap)));
+                justify-self: unsafe self-end;
+            }
+            /* Try the vertical placement before the unrestricted side fallback. This keeps room for
+               a final viewport fallback within five attempts. */
+            &.tt-end-start,
+            &.tt-start-start {
+                inset-block-start: max(var(--_tooltip-side-inset), anchor(self-start, 0px));
+                position-try-fallbacks:
+                    --vts-tooltip-block-end,
+                    flip-inline,
+                    --vts-tooltip-beside flip-start,
+                    --vts-tooltip-beside,
+                    --vts-tooltip-viewport;
+            }
+            &.tt-end-center,
+            &.tt-start-center {
+                align-self: anchor-center;
+                position-try-fallbacks: flip-inline, --vts-tooltip-beside flip-start, --vts-tooltip-beside, --vts-tooltip-viewport;
+            }
+            &.tt-end-end,
+            &.tt-start-end {
+                inset-block-end: max(var(--_tooltip-side-inset), anchor(self-end, 0px));
+                align-self: unsafe self-end;
+                position-try-fallbacks:
+                    --vts-tooltip-block-start,
+                    flip-inline,
+                    --vts-tooltip-beside flip-start,
+                    --vts-tooltip-beside,
+                    --vts-tooltip-viewport;
+            }
+        }
+    }
+}
+/* Shift to the opposite viewport edge before flipping across the anchor. */
+@position-try --vts-tooltip-inline-end {
+    inset-inline-start: var(--_tooltip-viewport-padding);
+    justify-self: unsafe self-end;
+}
+@position-try --vts-tooltip-inline-start {
+    inset-inline-end: var(--_tooltip-viewport-padding);
+    justify-self: unsafe self-start;
+}
+@position-try --vts-tooltip-block-end {
+    inset-block-start: var(--_tooltip-side-inset);
+    align-self: unsafe self-end;
+}
+@position-try --vts-tooltip-block-start {
+    inset-block-end: var(--_tooltip-side-inset);
+    align-self: unsafe self-start;
+}
+/* Choose the side with more room, each inset measures the anchor's center from its own viewport
+   edge. If both insets are equal, inline-end is preferred. */
+@position-try --vts-tooltip-beside {
+    inset-inline-start: calc(var(--_tooltip-viewport-padding) + clamp(0, 1 + var(--_tooltip-side-room), 1) * max(0px, anchor(self-end, 0px) + var(--_tooltip-anchor-gap) - var(--_tooltip-viewport-padding)));
+    inset-inline-end: calc(var(--_tooltip-viewport-padding) + max(0, var(--_tooltip-side-room)) * max(0px, anchor(self-start, 0px) + var(--_tooltip-anchor-gap) - var(--_tooltip-viewport-padding)));
+    inset-block: var(--_tooltip-viewport-padding);
+    justify-self: anchor-center;
+    align-self: anchor-center;
+}
+/* Use the full viewport (with padding) as a last resort. */
+@position-try --vts-tooltip-viewport {
+    inset: var(--_tooltip-viewport-padding);
+    justify-self: center;
+    align-self: center;
+}
 /* #endregion */
 
 /* #region Semantic sizes. */
@@ -192,10 +431,3 @@ img[disabled] {
     zoom: 140%;
 }
 /* #endregion. */
-
-hr {
-    inline-size: 100%;
-    border: none;
-    block-size: var(--1px);
-    background: var(--border-color);
-}

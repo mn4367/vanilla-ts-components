@@ -1,4 +1,4 @@
-import { ACustomComponentEvent, AElementComponentWithInternalUI, ComponentFactory, CSSPropertyNames, DEFAULT_CANCELABLE_EVENT_INIT_DICT, DEFAULT_EVENT_INIT_DICT, DefaultEventMap, FlowContents, getClientRect, getDebouncedFnc, IElementWithChildrenComponent, isRTL } from "@vanilla-ts/core";
+import { ACustomComponentEvent, AElementComponentWithInternalUI, ComponentFactory, CSSPropertyNames, DEFAULT_CANCELABLE_EVENT_INIT_DICT, DEFAULT_EVENT_INIT_DICT, DefaultEventMap, FlowContents, getClientRect, getDebouncedFnc, IDebouncedFunction, IDebounceFunctionReturn, IElementWithChildrenComponent, isRTL } from "@vanilla-ts/core";
 import { Div } from "@vanilla-ts/dom";
 
 
@@ -359,11 +359,13 @@ export class Splitter<EventMap extends SplitterEventMap = SplitterEventMap> exte
     protected startMinSize = 0;
     protected endMinSize = 0;
     protected activeAreaSize = 0;
-    protected debouncedSplitterResize = getDebouncedFnc(this.onSplitterResize.bind(this), 16)[0];
+    protected debouncedSplitterResize: IDebouncedFunction<typeof this.onSplitterResize>;
+    protected debouncedSplitterCancel: IDebounceFunctionReturn<typeof this.onSplitterResize>[1];
     protected resizing = false;
     protected resizeStart: { X: number; Y: number; } = { X: 0, Y: 0 }; // eslint-disable-line jsdoc/require-jsdoc
     protected resizeAreaSize = 0;
     protected resizeObserver: ResizeObserver;
+    protected resizeFrame?: number;
     protected isRTL: boolean;
     protected geometry: SplitterGeometry = { Horizontal: true, Start: new DOMRect(), StartMinSize: 0, StartPercentage: 0, End: new DOMRect(), EndMinSize: 0, EndPercentage: 0 }; // eslint-disable-line jsdoc/require-jsdoc
     protected listenerOptions: AddEventListenerOptions = { passive: false, capture: true }; // eslint-disable-line jsdoc/require-jsdoc
@@ -386,6 +388,7 @@ export class Splitter<EventMap extends SplitterEventMap = SplitterEventMap> exte
      */
     constructor(options: SplitterOptions = {}, startContent: FlowContents = [], endContent: FlowContents = []) {
         super();
+        [this.debouncedSplitterResize, this.debouncedSplitterCancel] = getDebouncedFnc(this.onSplitterResize.bind(this), 16);
         super
             .initialize(undefined, startContent, endContent)
             .on("animationend", (ev) => this.onAnimationEnd(ev))
@@ -785,13 +788,7 @@ export class Splitter<EventMap extends SplitterEventMap = SplitterEventMap> exte
             );
         // Skip animations, if the splitter only switches between collapsed states.
         if (this._options.Collapsed !== SplitterCollapsedState.NONE && (isStartCollapsed || isEndCollapsed)) {
-            this.addClass(
-                isStartCollapsed
-                    ? "end-collapsed"
-                    : "start-collapsed",
-                isStartCollapsed && this.isCSSRulePropZero(this._options.CollapsedEndSize) ? "end-collapsed0" : null,
-                isEndCollapsed && this.isCSSRulePropZero(this._options.CollapsedStartSize) ? "start-collapsed0" : null,
-            );
+            this.applyCollapsedClasses(this._options.Collapsed === SplitterCollapsedState.START);
             this._initialized && this.emit(new SplitterCollapsedEvent(this, this._options.Collapsed!));
         } else if (this._options.Collapsed === SplitterCollapsedState.NONE) {
             this.ui.insert(this._end, this._handle);
@@ -815,15 +812,7 @@ export class Splitter<EventMap extends SplitterEventMap = SplitterEventMap> exte
                         : "end-collapsing"
                 );
             } else {
-                this._options.Collapsed === SplitterCollapsedState.START
-                    ? this.addClass(
-                        "start-collapsed",
-                        this.isCSSRulePropZero(this._options.CollapsedStartSize) ? "start-collapsed0" : null,
-                    )
-                    : this.addClass(
-                        "end-collapsed",
-                        this.isCSSRulePropZero(this._options.CollapsedEndSize) ? "end-collapsed0" : null,
-                    );
+                this.applyCollapsedClasses(this._options.Collapsed === SplitterCollapsedState.START);
                 this._initialized && this.emit(new SplitterCollapsedEvent(this, this._options.Collapsed!));
             }
         }
@@ -855,10 +844,32 @@ export class Splitter<EventMap extends SplitterEventMap = SplitterEventMap> exte
     }
 
     /**
+     * Apply the collapsed state and close tooltips before hiding a panel with a size of `0`.
+     * @param start `true`, if the start panel is being collapsed, otherwise `false`.
+     */
+    protected applyCollapsedClasses(start: boolean): void {
+        const side = start ? "start" : "end";
+        const size = start ? this._options.CollapsedStartSize : this._options.CollapsedEndSize;
+        this.addClass(`${side}-collapsed`);
+        if (this.isCSSRulePropZero(size)) {
+            const panel = start ? this._start : this._end;
+            this.hideOpenTooltipsIn(panel.DOM);
+            this.addClass(`${side}-collapsed0`);
+        }
+    }
+
+    /**
      * Set new minimum sizes if the splitter component has been resized.
      */
     protected onSplitterResize(): void {
-        requestAnimationFrame(() => {
+        if (this.Disposed || this.resizeFrame !== undefined) {
+            return;
+        }
+        this.resizeFrame = requestAnimationFrame(() => {
+            this.resizeFrame = undefined;
+            if (this.Disposed || !this.isVisible()) {
+                return;
+            }
             if (this.mountedOnce) {
                 this.setMinSizes();
                 this.applyRecordedChanges();
@@ -867,19 +878,15 @@ export class Splitter<EventMap extends SplitterEventMap = SplitterEventMap> exte
                 this.updateGeometry();
                 if (this._options.Collapsed !== SplitterCollapsedState.NONE) {
                     this.ui.remove(this._handle);
-                    this._options.Collapsed === SplitterCollapsedState.START
-                        ? this.addClass("start-collapsed")
-                        : this.addClass("end-collapsed");
+                    this.applyCollapsedClasses(this._options.Collapsed === SplitterCollapsedState.START);
                 }
-                this.removeClass(this.tmpCSSClass);
                 this.mountedOnce = true;
-                queueMicrotask(() => {
-                    const index = document.adoptedStyleSheets.indexOf(this.tmpCSSStyleSheet!);
-                    index !== -1 && document.adoptedStyleSheets.splice(index, 1);
-                    delete this?.tmpCSSStyleSheet;
-                    delete this?.tmpCSSClass;
+                try {
                     this.getAreaMinSizes();
-                });
+                    this.applyRecordedChanges();
+                } finally {
+                    this.clearInitialVisibility();
+                }
             }
         });
     }
@@ -998,10 +1005,8 @@ export class Splitter<EventMap extends SplitterEventMap = SplitterEventMap> exte
             return;
         }
         this.removeClass("start-collapsed", "start-collapsed0", "start-collapsing", "start-uncollapsing", "end-collapsed", "end-collapsed0", "end-collapsing", "end-uncollapsing");
-        if (this._options.Collapsed === SplitterCollapsedState.START) {
-            this.addClass("start-collapsed", this.isCSSRulePropZero(this._options.CollapsedStartSize) ? "start-collapsed0" : null);
-        } else if (this._options.Collapsed === SplitterCollapsedState.END) {
-            this.addClass("end-collapsed", this.isCSSRulePropZero(this._options.CollapsedEndSize) ? "end-collapsed0" : null);
+        if (this._options.Collapsed !== SplitterCollapsedState.NONE) {
+            this.applyCollapsedClasses(this._options.Collapsed === SplitterCollapsedState.START);
         }
         this.updateGeometry();
         this.emit(new SplitterCollapsedEvent(this, this._options.Collapsed!));
@@ -1023,6 +1028,22 @@ export class Splitter<EventMap extends SplitterEventMap = SplitterEventMap> exte
      */
     protected isCSSRulePropZero(prop?: string): boolean {
         return (prop ?? "").trim().replace(/[a-z%]+$/i, "") === "0";
+    }
+
+    /** Remove the temporary stylesheet and class used to hide the initial layout. */
+    protected clearInitialVisibility(): void {
+        const sheet = this.tmpCSSStyleSheet;
+        if (sheet) {
+            const index = document.adoptedStyleSheets.indexOf(sheet);
+            if (index !== -1) {
+                document.adoptedStyleSheets.splice(index, 1);
+            }
+            this.tmpCSSStyleSheet = undefined;
+        }
+        if (this.tmpCSSClass !== undefined) {
+            this.removeClass(this.tmpCSSClass);
+            this.tmpCSSClass = undefined;
+        }
     }
 
     /**
@@ -1071,6 +1092,17 @@ export class Splitter<EventMap extends SplitterEventMap = SplitterEventMap> exte
         }));
         this.resizeObserver.observe(this.ui.DOM);
         return this;
+    }
+
+    /** @inheritdoc */
+    public override dispose(): void {
+        this.resizeObserver.disconnect();
+        this.debouncedSplitterCancel();
+        this.resizeFrame !== undefined && cancelAnimationFrame(this.resizeFrame);
+        this.resizeFrame = undefined;
+        this.recordedChanges.length = 0;
+        this.clearInitialVisibility();
+        super.dispose();
     }
 
     /**

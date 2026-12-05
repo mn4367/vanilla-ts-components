@@ -55,15 +55,14 @@ export class DisclosureContainer<Child extends FlowContent = FlowContent, EventM
     protected contentContainer: IElementWithChildrenComponent<HTMLDivElement>;
     protected _weakUndisclosed: boolean;
     protected _disclosed: boolean;
-    protected disclosedBtnOptions: IconButtonOptions = {};
-    protected undisclosedBtnOptions: IconButtonOptions = {};
+    protected inactiveButtonOptions: IconButtonOptions;
     protected _appearance: DisclosureContainerAppearance;
     protected vertical: boolean;
     protected _animatable: boolean = false;
     protected fncOnTransitionEnd = this.onTransitionEnd.bind(this);
 
     /**
-     * Creates DisclosureContainer component.
+     * Create DisclosureContainer component.
      * @param header The header content (components or string). In the case of a single string, the
      * header content is a `Span` component with the string as the content. In the case of an array,
      * every string element in the array is converted to a `Text` component. If `undefined` or an
@@ -74,13 +73,13 @@ export class DisclosureContainer<Child extends FlowContent = FlowContent, EventM
      * @param disclosedBtnOptions The options for the disclosure button (`IconButton`) if the
      * disclosure container is in _disclosed_ state. Default: `{ Caption: ["-"] }`.\
      * __Note:__ When the disclosure container is disposed of it will also dispose of any component
-     * that is found in the array `Caption`! If the components in this array are to be retained, new
-     * empty options must be set first before the disclosure container is disposed of.
+     * that is found in the arrays `Caption` and `Tooltip`! If the components in these arrays are to
+     * be retained, they have to be extracted before.
      * @param undisclosedBtnOptions The options for the disclosure button (`IconButton`) if the
      * disclosure container is in _undisclosed_ state. Default: `{ Caption: ["+"] }`.\
      * __Note:__ When the disclosure container is disposed of it will also dispose of any component
-     * that is found in the array `Caption`! If the components in this array are to be retained, new
-     * empty options must be set first before the disclosure container is disposed of.
+     * that is found in the arrays `Caption` and `Tooltip`! If the components in these arrays are to
+     * be retained, they have to be extracted before.
      * @param disclosed `true`, if the initial state of the disclosure container is 'disclosed',
      * otherwise `false`. Default: `true`.
      * @param weakUndisclosed There are two ways of 'hiding'/'unhiding' the inner content container:
@@ -107,9 +106,11 @@ export class DisclosureContainer<Child extends FlowContent = FlowContent, EventM
         animatable: boolean = false
     ) {
         super();
-        super.initialize()
-            .disclosedButtonOptions(disclosedBtnOptions)
-            .undisclosedButtonOptions(undisclosedBtnOptions)
+        super.initialize();
+        // Keep the undisclosed button configuration until the initial disclosure is processed.
+        this._disclosureButton.options(undisclosedBtnOptions);
+        this.inactiveButtonOptions = IconButton.mergeOptionsFromTo(disclosedBtnOptions);
+        this
             .appearance(appearance)
             .weakUndisclosed(weakUndisclosed)
             .animatable(animatable)
@@ -151,13 +152,13 @@ export class DisclosureContainer<Child extends FlowContent = FlowContent, EventM
     /**
      * Get/set the options for the disclosure button in _disclosed_ state. Returns a _copy_ of the
      * current options. Modifying this object has no effect except for the case where components in
-     * `Caption` are accessed and modified (which should be avoided!).
+     * `Caption` or `Tooltip` are accessed and modified (which should be avoided!). For the active
+     * state the copy reflects the current disclosure button.
      */
     public get DisclosedButtonOptions(): IconButtonOptions {
-        return {
-            ...this.disclosedBtnOptions,
-            Caption: [...this.disclosedBtnOptions.Caption!] // eslint-disable-line jsdoc/require-jsdoc
-        };
+        return this._disclosed
+            ? this._disclosureButton.Options
+            : IconButton.mergeOptionsFromTo(this.inactiveButtonOptions);
     }
     /** @inheritdoc */
     public set DisclosedButtonOptions(v: IconButtonOptions) {
@@ -170,21 +171,19 @@ export class DisclosureContainer<Child extends FlowContent = FlowContent, EventM
      * @returns This instance.
      */
     public disclosedButtonOptions(v: IconButtonOptions): this {
-        IconButton.mergeOptionsFromTo(v, this.disclosedBtnOptions);
-        this._disclosed && this._disclosureButton.options(this.disclosedBtnOptions);
-        return this;
+        return this.updateDisclosureButtonOptions(v, true);
     }
 
     /**
      * Get/set the options for the disclosure button in _undisclosed_ state. Returns a _copy_ of the
      * current options. Modifying this object has no effect except for the case where components in
-     * `Caption` are accessed and modified (which should be avoided!).
+     * `Caption` or `Tooltip` are accessed and modified (which should be avoided!). For the active
+     * state the copy reflects the current disclosure button.
      */
     public get UndisclosedButtonOptions(): IconButtonOptions {
-        return {
-            ...this.undisclosedBtnOptions,
-            Caption: [...this.undisclosedBtnOptions.Caption!] // eslint-disable-line jsdoc/require-jsdoc
-        };
+        return this._disclosed
+            ? IconButton.mergeOptionsFromTo(this.inactiveButtonOptions)
+            : this._disclosureButton.Options;
     }
     /** @inheritdoc */
     public set UndisclosedButtonOptions(v: IconButtonOptions) {
@@ -197,9 +196,7 @@ export class DisclosureContainer<Child extends FlowContent = FlowContent, EventM
      * @returns This instance.
      */
     public undisclosedButtonOptions(v: IconButtonOptions): this {
-        IconButton.mergeOptionsFromTo(v, this.undisclosedBtnOptions);
-        !this._disclosed && this._disclosureButton.options(this.undisclosedBtnOptions);
-        return this;
+        return this.updateDisclosureButtonOptions(v, false);
     }
 
     /**
@@ -278,21 +275,21 @@ export class DisclosureContainer<Child extends FlowContent = FlowContent, EventM
             if (!this.dispatch(new DiscloseEvent(this, disclosed))) {
                 return this;
             }
+            const wasDisclosed = !!this._disclosed;
             this._disclosed = disclosed;
+            !disclosed && this._weakUndisclosed && this.hideOpenTooltipsIn(this.contentContainer.DOM);
             this._initialized && this._animatable && this.supportAnimation();
             if (this._disclosed) {
                 this
                     .removeClass("undisclosed")
                     .addClass("disclosed");
-                this._disclosureButton.options(this.disclosedBtnOptions);
-                this._weakUndisclosed || this.ui.append(this.contentContainer);
             } else {
                 this
                     .removeClass("disclosed")
                     .addClass("undisclosed");
-                this._disclosureButton.options(this.undisclosedBtnOptions);
-                this._weakUndisclosed || this.ui.remove(this.contentContainer);
             }
+            wasDisclosed !== disclosed && (this.inactiveButtonOptions = this._disclosureButton.swapOptions(this.inactiveButtonOptions));
+            this._weakUndisclosed || this.mountContentContainer(this._disclosed);
         }
         return this;
     }
@@ -342,11 +339,7 @@ export class DisclosureContainer<Child extends FlowContent = FlowContent, EventM
                 this.animatable(false);
                 this.removeClass("weak");
             }
-            if (!this.Disclosed) {
-                this._weakUndisclosed
-                    ? this.ui.append(this.contentContainer)
-                    : this.ui.remove(this.contentContainer);
-            }
+            this.Disclosed || this.mountContentContainer(this._weakUndisclosed);
         }
         return this;
     }
@@ -470,6 +463,51 @@ export class DisclosureContainer<Child extends FlowContent = FlowContent, EventM
     }
 
     /**
+     * Mount or unmount the internal content container and synchronize its children's tooltips.
+     * @param mount `true`, if the content container is to be mounted, otherwise `false`.
+     */
+    protected mountContentContainer(mount: boolean): void {
+        mount
+            ? this.ui.append(this.contentContainer)
+            : this.ui.remove(this.contentContainer);
+        this.syncTooltipAttachments();
+    }
+
+    /**
+     * Update the button options and dispose of content no longer used by either state.
+     * @param options The new button options.
+     * @param disclosed The state whose options are being updated.
+     * @returns This instance.
+     */
+    protected updateDisclosureButtonOptions(options: IconButtonOptions, disclosed: boolean): this {
+        const active = disclosed === !!this._disclosed;
+        const previous = active ? this._disclosureButton.Options : this.inactiveButtonOptions;
+        const next = IconButton.mergeOptionsFromTo(options, { ...previous });
+        if (active) {
+            this._disclosureButton.swapOptions(next);
+        } else {
+            this.inactiveButtonOptions = next;
+        }
+        const other = active ? this.inactiveButtonOptions : this._disclosureButton.Options;
+        this.disposeButtonContent(previous, [next, other]);
+        return this;
+    }
+
+    /**
+     * Dispose of caption and tooltip components absent from the retained options.
+     * @param previous The old options to release.
+     * @param retained The options whose components are still in use.
+     */
+    protected disposeButtonContent(previous: IconButtonOptions, retained: IconButtonOptions[] = []): void {
+        const kept = new Set(retained.flatMap(options => [...(options.Caption ?? []), ...(options.Tooltip ?? [])]));
+        for (const phrase of [...(previous.Caption ?? []), ...(previous.Tooltip ?? [])]) {
+            if (typeof phrase !== "string" && !phrase.Disposed && !kept.has(phrase)) {
+                phrase.dispose();
+            }
+        }
+    }
+
+    /**
      * Support disclosure/undisclosure animations by setting the needed size.
      */
     protected supportAnimation(): void {
@@ -503,10 +541,9 @@ export class DisclosureContainer<Child extends FlowContent = FlowContent, EventM
 
     /** @inheritdoc */
     protected override clearOwner(): void {
-        // Dispose of all components in the two disclosure button options.
-        this._disclosureButton.rephrase();
-        this.disclosedBtnOptions.Caption!.forEach(e => typeof e === "string" || e.dispose());
-        this.undisclosedBtnOptions.Caption!.forEach(e => typeof e === "string" || e.dispose());
+        this.disposeButtonContent(this._disclosureButton.swapOptions({}));
+        this.disposeButtonContent(this.inactiveButtonOptions);
+        this.inactiveButtonOptions = {};
         // The content container is always cleared due to the `AChildren` mixin, but it is not
         // disposed of if it is not mounted. This is the case if `_weakUndisclosed` is `false` _and_
         // the `DisclosureContainer` instance is undisclosed.
@@ -571,13 +608,13 @@ export class DisclosureContainerFactory<Child extends FlowContent = FlowContent,
      * @param disclosedBtnOptions The options for the disclosure button (`IconButton`) if the
      * disclosure container is in _disclosed_ state. Default: `{ Caption: ["-"] }`.\
      * __Note:__ When the disclosure container is disposed of it will also dispose of any component
-     * that is found in the array `Caption`! If the components in this array are to be retained, new
-     * empty options must be set first before the disclosure container is disposed of.
+     * that is found in the arrays `Caption` and `Tooltip`! If the components in these arrays are to
+     * be retained, they have to be extracted before.
      * @param undisclosedBtnOptions The options for the disclosure button (`IconButton`) if the
      * disclosure container is in _undisclosed_ state. Default: `{ Caption: ["+"] }`.\
      * __Note:__ When the disclosure container is disposed of it will also dispose of any component
-     * that is found in the array `Caption`! If the components in this array are to be retained, new
-     * empty options must be set first before the disclosure container is disposed of.
+     * that is found in the arrays `Caption` and `Tooltip`! If the components in these arrays are to
+     * be retained, they have to be extracted before.
      * @param disclosed `true`, if the initial state of the disclosure container is 'disclosed',
      * otherwise `false`. Default: `true`.
      * @param weakUndisclosed There are two ways of 'hiding'/'unhiding' the inner content container:

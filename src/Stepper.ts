@@ -191,7 +191,14 @@ export interface StepperOptions {
     First?: boolean;
     /**
      * Options for the button 'First'.\
-     * Default: `{ IconStart: null, Caption: [], IconEnd: null, Title: null, Horizontal: true }`.
+     * Default: `{
+     *   IconStart: null,
+     *   Caption: [],
+     *   IconEnd: null,
+     *   Title: null,
+     *   Tooltip: [],
+     *   Horizontal: true
+     * }`.
      */
     FirstBtnOptions?: IconButtonOptions;
     /** Show button 'Page back'? Default: `true`. */
@@ -357,7 +364,6 @@ export class Stepper<EventMap extends StepperEventMap = StepperEventMap> extends
             ForwardBtnOptions: this.btnForward.Options,
             PageForwardBtnOptions: this.btnPageForward.Options,
             LastBtnOptions: this.btnLast.Options,
-            // Continuous: { ...this.options.Continuous } // eslint-disable-line jsdoc/require-jsdoc
             /* eslint-enable */
         };
     }
@@ -510,7 +516,6 @@ export class Stepper<EventMap extends StepperEventMap = StepperEventMap> extends
      * Called internally by all functions that change the index in the steppable object.
      * @see {@link Stepper.index()}
      */
-    /* eslint-disable-next-line jsdoc/require-jsdoc */
     protected internalSetIndex(index: number): boolean {
         const count = this.steppable.Count;
         const oldIndex = this.steppable.Index;
@@ -626,7 +631,12 @@ export class Stepper<EventMap extends StepperEventMap = StepperEventMap> extends
         [
             "first", "page-backward", "backward",
             "forward", "page-forward", "last"
-        ].forEach((prop, i) => this.btns[i].addClass("stepper-button", prop, IconButton.DefaultCSSClassName));
+        ].forEach((prop, i) => {
+            this.btns[i]
+                .addClass("stepper-button", prop, IconButton.DefaultCSSClassName);
+            // .tooltipPosition(TooltipPosition.BOTTOM_CENTER);
+        }
+        );
         return this;
     }
 
@@ -657,31 +667,32 @@ export class Stepper<EventMap extends StepperEventMap = StepperEventMap> extends
         const cssHideAtEnd = this._options.HideButtons && isAtEnd ? "hidden" : "";
         for (const btn of this.btns) {
             btn.removeClass("hidden");
+            btn.TooltipContainer?.remove();
         }
         this.btnFirst
             .disabled(isAtBegin)
             .addClass(cssHideAtBegin)
-            .title(isAtBegin ? "" : this._options.FirstBtnOptions!.Title || null);
+            .options(this._options.FirstBtnOptions!);
         this.btnPageBackward
             .disabled(isAtBegin)
             .addClass(cssHideAtBegin)
-            .title(isAtBegin ? "" : this._options.PageBackwardBtnOptions!.Title || null);
+            .options(this._options.PageBackwardBtnOptions!);
         this.btnBackward
             .disabled(isAtBegin)
             .addClass(cssHideAtBegin)
-            .title(isAtBegin ? "" : this._options.BackwardBtnOptions!.Title || null);
+            .options(this._options.BackwardBtnOptions!);
         this.btnForward
             .disabled(isAtEnd)
             .addClass(cssHideAtEnd)
-            .title(isAtEnd ? "" : this._options.ForwardBtnOptions!.Title || null);
+            .options(this._options.ForwardBtnOptions!);
         this.btnPageForward
             .disabled(isAtEnd)
             .addClass(cssHideAtEnd)
-            .title(isAtEnd ? "" : this._options.PageForwardBtnOptions!.Title || null);
+            .options(this._options.PageForwardBtnOptions!);
         this.btnLast
             .disabled(isAtEnd)
             .addClass(cssHideAtEnd)
-            .title(isAtEnd ? "" : this._options.LastBtnOptions!.Title || null);
+            .options(this._options.LastBtnOptions!);
     }
 
     /** Remove all current button event listeners. */

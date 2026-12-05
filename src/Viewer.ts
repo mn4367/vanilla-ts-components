@@ -1,4 +1,4 @@
-import { ACustomComponentEvent, AElementComponent, AElementComponentWithInternalUI, AnyType, ComponentFactory, DEFAULT_CANCELABLE_EVENT_INIT_DICT, DEFAULT_EVENT_INIT_DICT, DefaultEventMap, ElementComponentVoid, FlowContent, generateUUID, getProp, Orientation } from "@vanilla-ts/core";
+import { ACustomComponentEvent, AElementComponent, AElementComponentWithInternalUI, AnyType, ComponentFactory, DEFAULT_CANCELABLE_EVENT_INIT_DICT, DEFAULT_EVENT_INIT_DICT, DefaultEventMap, ElementComponentVoid, FlowContent, generateUUID, getProp, Orientation, Phrases } from "@vanilla-ts/core";
 import { Div, RangeInput, Span } from "@vanilla-ts/dom";
 import { IconButton, IconButtonOptions } from "./IconButton.js";
 import { PINCH_ZOOM_START, PINCH_ZOOM_STOP, PinchZoomEvent, PinchZoomGestureHandler } from "./PinchZoomGestureHandler.js";
@@ -421,7 +421,14 @@ export interface ViewerOptions {
     Locale?: string;
     /**
      * Options for the button 'Zoom in'.\
-     * Default: `{ IconStart: null, Caption: [], IconEnd: null, Title: null, Horizontal: true }`.
+     * Default: `{
+     *   IconStart: null,
+     *   Caption: [],
+     *   IconEnd: null,
+     *   Title: null,
+     *   Tooltip: [],
+     *   Horizontal: true
+     * }`.
      */
     ZoomInBtnOptions?: IconButtonOptions;
     /**
@@ -444,8 +451,10 @@ export interface ViewerOptions {
      * Default: same as {@link ViewerOptions.ZoomInBtnOptions}
      */
     ZoomFitHeightBtnOptions?: IconButtonOptions;
-    /** Title/tooltip for the zoom range input. Default: empty string. */
-    ZoomRange?: string;
+    /** Title for the zoom range input. Default: empty string. */
+    ZoomRangeTitle?: string;
+    /** Tooltip for the zoom range input. Default: `[]`. */
+    ZoomRangeTooltip?: Phrases;
 }
 
 /** Current properties of a viewer item (only internally used). */
@@ -529,7 +538,7 @@ export class ViewerScrollEvent extends ACustomComponentEvent<"viewer-scroll", Vi
      * @param customEventInitDict Optional event properties.
      */
     /* */
-    constructor(sender: Viewer, index: number, offsetX: number, offsetY: number, customEventInitDict: EventInit = DEFAULT_EVENT_INIT_DICT) { // eslint-disable-line jsdoc/require-jsdoc
+    constructor(sender: Viewer, index: number, offsetX: number, offsetY: number, customEventInitDict: EventInit = DEFAULT_EVENT_INIT_DICT) {
         super("viewer-scroll", sender, { Index: index, ScrollOffset: { X: offsetX, Y: offsetY } }, customEventInitDict); // eslint-disable-line jsdoc/require-jsdoc
     }
 }
@@ -552,7 +561,7 @@ export class ViewerZoomEvent extends ACustomComponentEvent<"viewer-zoom", Viewer
      * @param customEventInitDict Optional event properties.
      */
     /* */
-    constructor(sender: Viewer, index: number, zoom: Zoom, scale: number, customEventInitDict: EventInit = DEFAULT_EVENT_INIT_DICT) { // eslint-disable-line jsdoc/require-jsdoc
+    constructor(sender: Viewer, index: number, zoom: Zoom, scale: number, customEventInitDict: EventInit = DEFAULT_EVENT_INIT_DICT) {
         super("viewer-zoom", sender, { Index: index, Zoom: zoom, Scale: scale }, customEventInitDict); // eslint-disable-line jsdoc/require-jsdoc
     }
 }
@@ -681,7 +690,8 @@ export class Viewer<EventMap extends ViewerEventMap = ViewerEventMap> extends AE
             ZoomFitBtnOptions: IconButton.mergeOptionsFromTo(options.ZoomFitBtnOptions, this._options.ZoomFitBtnOptions),
             ZoomFitWidthBtnOptions: IconButton.mergeOptionsFromTo(options.ZoomFitWidthBtnOptions, this._options.ZoomFitWidthBtnOptions),
             ZoomFitHeightBtnOptions: IconButton.mergeOptionsFromTo(options.ZoomFitHeightBtnOptions, this._options.ZoomFitHeightBtnOptions),
-            ZoomRange: getProp(options, this._options, "ZoomRange", ""),
+            ZoomRangeTitle: getProp(options, this._options, "ZoomRangeTitle", ""),
+            ZoomRangeTooltip: getProp(options, this._options, "ZoomRangeTooltip", []),
             /* eslint-enable */
         };
         if (options.Items) {
@@ -2006,14 +2016,17 @@ export class Viewer<EventMap extends ViewerEventMap = ViewerEventMap> extends AE
      * @returns This instance.
      */
     protected i18n(options: ViewerOptions): this {
+        for (const e of [this.btnZoomIn, this.btnZoomOut, this.btnZoomFit, this.btnZoomFitWidth, this.btnZoomFitHeight, this.zoomRange]) {
+            e?.TooltipContainer?.remove();
+        }
         /* eslint-disable jsdoc/require-jsdoc */
-        this.btnZoomIn.options({ Title: options.ZoomInBtnOptions!.Title! });
-        this.btnZoomOut.options({ Title: options.ZoomOutBtnOptions!.Title! });
-        this.btnZoomFit.options({ Title: options.ZoomFitBtnOptions!.Title! });
-        this.btnZoomFitWidth.options({ Title: options.ZoomFitWidthBtnOptions!.Title! });
-        this.btnZoomFitHeight.options({ Title: options.ZoomFitHeightBtnOptions!.Title! });
+        this.btnZoomIn.options(options.ZoomInBtnOptions!);
+        this.btnZoomOut.options(options.ZoomOutBtnOptions!);
+        this.btnZoomFit.options(options.ZoomFitBtnOptions!);
+        this.btnZoomFitWidth.options(options.ZoomFitWidthBtnOptions!);
+        this.btnZoomFitHeight.options(options.ZoomFitHeightBtnOptions!);
         /* eslint-enable */
-        this.zoomRange.title(options.ZoomRange!);
+        this.zoomRange.title(options.ZoomRangeTitle ?? null).tooltip(...options.ZoomRangeTooltip ?? []);
         return this;
     }
 
@@ -2026,6 +2039,7 @@ export class Viewer<EventMap extends ViewerEventMap = ViewerEventMap> extends AE
     protected getToolbarIconButton(clazz: string, clickHandler: (ev: KeyboardEvent | MouseEvent | PointerEvent) => void): IconButton {
         return new IconButton()
             .addClass(clazz, "zoom-button")
+            // .tooltipPosition(TooltipPosition.BOTTOM_CENTER)
             .on("click", clickHandler);
     }
 
@@ -2096,6 +2110,7 @@ export class Viewer<EventMap extends ViewerEventMap = ViewerEventMap> extends AE
             .addClass("zoom-level");
         this.zoomRange = new RangeInput(undefined, "0.5", undefined, "0.0025", "1", "0.0025")
             .addClass("zoom-range")
+            // .tooltipPosition(TooltipPosition.BOTTOM_CENTER)
             .on("input", this.onZoomRangeChange.bind(this));
     }
 

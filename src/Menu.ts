@@ -603,6 +603,7 @@ export class PopupMenu<EventMap extends PopupMenuEventMap = PopupMenuEventMap> e
             .on("pointerleave", this.fncOnPointerLeave, this.passiveTrue)
             .visible(true)
             .focus();
+        this.syncTooltipAttachments();
         this.menuMutationObserver.observe(this.ui.DOM, { childList: true, subtree: true }); // eslint-disable-line jsdoc/require-jsdoc
         return this;
     }
@@ -622,6 +623,7 @@ export class PopupMenu<EventMap extends PopupMenuEventMap = PopupMenuEventMap> e
             .off("pointerleave", this.fncOnPointerLeave, this.passiveTrue)
             .visible(false);
         this.DOM.remove();
+        this.syncTooltipAttachments();
         this.emit(new PopupMenuHideEvent(this))
             .style({
                 /* eslint-disable jsdoc/require-jsdoc */

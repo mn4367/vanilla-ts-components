@@ -34,6 +34,12 @@ export type IconButtonOptions = {
      */
     Title?: NullableString;
     /**
+     * Tooltip for the button. This is equivalent to setting the `Tooltip` property of the
+     * `IconButton` component.\
+     * Default: `[]`.
+     */
+    Tooltip?: Phrases;
+    /**
      * Alignment of the three inner button parts. `true` for a horizontal alignment, `false` for a
      * vertical alignment. The order of the parts is always the same, `Horizontal` only sets a CSS
      * marker class. Default: `true`.
@@ -106,6 +112,7 @@ export class IconButton<EventMap extends IconButtonEventMap = IconButtonEventMap
         result.IconEnd = from?.IconEnd !== undefined ? from.IconEnd : to?.IconEnd ?? null;
         result.Caption = from?.Caption !== undefined ? [...from.Caption] : to?.Caption ?? [];
         result.Title = from?.Title !== undefined ? from.Title : to?.Title ?? null;
+        result.Tooltip = from?.Tooltip !== undefined ? [...from.Tooltip] : to?.Tooltip ?? [];
         result.Horizontal = from?.Horizontal !== undefined ? from.Horizontal : to?.Horizontal ?? true;
         return result;
     }
@@ -131,12 +138,23 @@ export class IconButton<EventMap extends IconButtonEventMap = IconButtonEventMap
 
     /**
      * Get/set the icon button options. The returned object is a _copy_, modifying this copy has no
-     * effect on the corresponding icon button instance.
+     * effect on the corresponding icon button instance.\
+     * __Note:__ The returned copy may not have the same content as the options object passed to the
+     * constructor or to `options()`/`swapOptions()`. Instead it returns the real current state of
+     * the icon button instance, that means, if `phrase()`/`Phrase` or `tooltip()`/`Tooltip` were
+     * used in the meantime to modify the instance the returned object will contain these changes as
+     * well.
      */
     public get Options(): IconButtonOptions {
+        const children = this.btnPhrase.Children;
+        const text = this.btnPhrase.Text;
         return {
             ...this._options,
-            Caption: [...this._options.Caption!] // eslint-disable-line jsdoc/require-jsdoc
+            /* eslint-disable jsdoc/require-jsdoc */
+            Title: this.Title,
+            Caption: children.length > 0 ? children : text ? [text] : [],
+            Tooltip: this.Tooltip ?? []
+            /* eslint-enable */
         };
     }
     /** @inheritdoc */
@@ -151,14 +169,52 @@ export class IconButton<EventMap extends IconButtonEventMap = IconButtonEventMap
      */
     public options(options: IconButtonOptions) {
         IconButton.mergeOptionsFromTo(options, this._options);
+        const tooltip = this._options.Tooltip!;
+        const container = this.TooltipContainer;
+        if (container) {
+            const reuse = container.Children.filter(child => tooltip.some(phrase => phrase === child));
+            reuse.length > 0 && container.remove(...reuse);
+        }
         return this
             .setIcon(this._options.IconStart!, true)
             .rephrase(...this._options.Caption!)
             .setIcon(this._options.IconEnd!, false)
             .title(this._options.Title!)
+            .tooltip(...tooltip)
             .setSingleIcon()
             .removeClass("horizontal", "vertical")
             .addClass(this._options.Horizontal ? "horizontal" : "vertical");
+    }
+
+    /**
+     * Swap the options for the icon button. The usual behavior of `options()` is that every
+     * component instance used for `<options>.Caption` and `<options>.Tooltip` is disposed of, if
+     * new options are applied. The same is true, if `phrase()`/`Phrase` or `tooltip()`/`Tooltip` is
+     * used on the icon button instcance itself, both will dispose of the previous component
+     * instances. With `swapOptions()` no component instance are disposed of, instead the caller is
+     * responsible for disposing them. `swapOptions()` can be useful, if a button needs to change
+     * its _visual_ apperance, for example, if two different looks are to be applied and the looks
+     * are stored in two `IconButtonOptions` objects. In this case component instances in the two
+     * objects will be retained.
+     * @param next The new icon button options to be used.
+     * @returns The previous icon button options. This is the result of using the getter `Options`
+     * before swapping; see there for what this returns.
+     */
+    public swapOptions(next: IconButtonOptions): IconButtonOptions {
+        const previous = this.Options;
+        this._options = {};
+        IconButton.mergeOptionsFromTo(next, this._options);
+        this.TooltipContainer?.remove();
+        this
+            .setIcon(this._options.IconStart!, true)
+            .rephrase(...this._options.Caption!)
+            .setIcon(this._options.IconEnd!, false)
+            .title(this._options.Title!)
+            .tooltip(...this._options.Tooltip!)
+            .setSingleIcon()
+            .removeClass("horizontal", "vertical")
+            .addClass(this._options.Horizontal ? "horizontal" : "vertical");
+        return previous;
     }
 
     /**

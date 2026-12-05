@@ -221,6 +221,7 @@ export class BusyOverlay<EventMap extends BusyOverlayEventMap = BusyOverlayEvent
                 }
                 delay !== undefined && this.style("animationDelay", `${Math.max(0, delay)}ms`);
                 this.ui.showModal();
+                this.syncTooltipAttachments();
                 await new Promise(resolve => setTimeout(resolve, 1));
             }
         }
@@ -240,6 +241,7 @@ export class BusyOverlay<EventMap extends BusyOverlayEventMap = BusyOverlayEvent
                 if (!this.Parent) {
                     this.DOM.remove();
                 }
+                this.syncTooltipAttachments();
                 this.delay(this._delay);
             }
         }
@@ -255,6 +257,7 @@ export class BusyOverlay<EventMap extends BusyOverlayEventMap = BusyOverlayEvent
         if (!this.Parent) {
             this.DOM.remove();
         }
+        this.syncTooltipAttachments();
         this.delay(this._delay);
         this.busyCount = 0;
     }

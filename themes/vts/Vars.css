@@ -141,4 +141,39 @@
     /* #endregion */
     /* #endregion */
     /* //////////////////////////////////////// */
+
+    /* //////////////////////////////////////// */
+    /* #region Tooltips */
+    /* Optional default position for tooltips (if not set programmatically on an individual tooltip).
+      Possible values: `tt-top-start`, `tt-top-center`, `tt-top-end`, `tt-end-start`,
+      `tt-end-center`, `tt-end-end`, `tt-bottom-end`, `tt-bottom-center`, `tt-bottom-start`,
+      `tt-start-end`, `tt-start-center`, `tt-start-start`. */
+    /* --tooltip-default-position: tt-bottom-center; */
+    --tooltip-gap: var(--base-size-quarter, 0.25rem);
+    --tooltip-max-inline-size: 25rem;
+    /* --tooltip-max-block-size: 5rem; */
+    --tooltip-viewport-padding: var(--4px);
+    --tooltip-font-size: 0.9rem;
+    --tooltip-padding: var(--base-size-quarter) var(--base-size-half);
+    --tooltip-border: var(--1px) solid var(--black-15);
+    --tooltip-border-radius: var(--base-size-quarter);
+    --tooltip-color: var(--font-color);
+    --tooltip-background: var(--black-5);
+    --tooltip-box-shadow: var(--3px) var(--3px) var(--15px) calc(-1 * var(--4px)) hsla(0 0% 0% / 0.25);
+    /* Enable tooltip tethering by default. Any other value than `1` or a missing variable disables
+       it. Apart from that, tethering can always be enabled/disabled locally by using the classes
+       `tt-tether` and/or `tt-no-tether` on the tooltip owner. */
+    --tooltip-tether-enabled: 1;
+    /* The default tooltip tether is a square rotated by 45° and shifted inwards which optically
+       results in an arrow pointing to the component described by the tooltip. */
+    --tooltip-tether-size: var(--10px, 0.75rem);
+    /* For other shapes set `--tooltip-tether-depth` to the size of the outward projection and
+       `--tooltip-tether-half-width` to half the width along the edge. This can be done either here
+       or in the file where the shape is defined. See the file `Common.css` for an example. */
+    /*
+    --tooltip-tether-depth: var(--5px);
+    --tooltip-tether-half-width: var(--10px);
+    */
+    /* #endregion */
+    /* //////////////////////////////////////// */
 }

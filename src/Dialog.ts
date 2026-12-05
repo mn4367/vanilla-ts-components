@@ -527,7 +527,7 @@ export class Dialog<Child extends FlowContent = FlowContent, EventMap extends Di
      * disposed of, they must be extracted or removed using `dlg.extract(...)` or `dlg.remove()`
      * before the dialog is disposed of!
      */
-    constructor(options?: DialogOptions, ...children: Child[]) {
+    constructor(options?: DialogOptions, ...children: NoInfer<Child>[]) {
         super();
         super
             .initialize()
@@ -812,6 +812,7 @@ export class Dialog<Child extends FlowContent = FlowContent, EventMap extends Di
         if (!this.Parent) {
             this.DOM.remove();
         }
+        this.syncTooltipAttachments();
         this.state = DialogState.CLOSED;
         this.emit(new DialogClosedEvent(this, returnValue ?? this.ReturnValue, false));
         return this;
@@ -829,6 +830,7 @@ export class Dialog<Child extends FlowContent = FlowContent, EventMap extends Di
         this.Parent || document.body.appendChild(this.DOM);
         document.addEventListener("pointerdown", this.fncOnNonModalPointerDown);
         this.ui.show();
+        this.syncTooltipAttachments();
         this.closedRegularly = false;
         this.state = DialogState.NON_MODAL;
         Dialog.nonModals.indexOf(this) === -1 && Dialog.nonModals.push(this);
@@ -862,6 +864,7 @@ export class Dialog<Child extends FlowContent = FlowContent, EventMap extends Di
         this.Parent || document.body.appendChild(this.DOM);
         this.on("pointerdown", this.fncOnModalPointerDown);
         this.ui.showModal();
+        this.syncTooltipAttachments();
         this.closedRegularly = false;
         this.state = DialogState.MODAL;
         const index = Dialog.modals.indexOf(this);
