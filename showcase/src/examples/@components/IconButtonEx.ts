@@ -1,4 +1,4 @@
-import { ComponentFactory } from "@vanilla-ts/core";
+import { ComponentFactory, TooltipPosition } from "@vanilla-ts/core";
 import { Div, Hr, P } from "@vanilla-ts/dom";
 import { IconButton, IconButtonOptions } from "../../../../src/IconButton.js";
 import { $ } from "../../App.js";
@@ -40,7 +40,9 @@ import { ComponentFactory } from "@vanilla-ts/core";
 class MyIconButtonFactory<T> extends ComponentFactory<IconButton> {
     public iconButton(options?: IconButtonOptions, data?: T): IconButton {
         return this.setupComponent(
-            new IconButton(options).addClass("icon-button", "regular"),
+            new IconButton(options)
+                .addClass("icon-button", "regular")
+                .tooltipPosition(TooltipPosition.BOTTOM_CENTER),
             data
         );
     }
@@ -151,7 +153,8 @@ const exampleIconFont = `
 
 This example is almost identical to the example above which uses background images except for the
 strings for \`IconStart\` and \`IconEnd\` which don't start with a leading hyphen. These spans will
-contain the given strings as text content which will be rendered with an icon font.
+contain the given strings as text content which will be rendered with an icon font. The example also
+uses the built-in §@core/Tooltips§ feature instead of the more simple DOM \`title\` attribute.
 
 \`\`\`
 import { IconButton } from "@vanilla-ts/components";
@@ -166,30 +169,30 @@ const example = new Div().append(
         // The text content here and in all occurences below must correspond to/trigger
         // the desired icon glyph. See the documentation of the used icon font for details.
         IconStart: "ios_share",
-        Title: "Share..."
+        Tooltip: ["Share..."]
     }),
     IBF.iconButton({
         IconStart: "settings",
         Caption: ["Settings"],
-        Title: "Open settings dialog"
+        Tooltip: ["Open settings dialog"]
     }),
     IBF.iconButton({
         IconEnd: "print",
         Caption: ["Print"],
-        Title: "Print document"
+        Tooltip: ["Print document"]
     }),
     ibWifi = IBF.iconButton({
         IconStart: "wifi",
         Caption: ["Wifi"],
         IconEnd: "circle",
-        Title: "Turn Wifi on"
+        Tooltip: ["Turn Wifi on"]
     })
         .pressed(false)
         .on("pressed", () => {
             setTimeout(() => {
                 ibWifi
                     .toggleClass("wifi-on")
-                    .title(ibWifi.hasClass("wifi-on") ? "Turn Wifi off" : "Turn Wifi on");
+                    .tooltip(ibWifi.hasClass("wifi-on") ? "Turn Wifi off" : "Turn Wifi on");
             }, 500);
         })
 );
@@ -230,7 +233,12 @@ Compared to the example which uses background images the amount of CSS needed he
 
 class MyIconButtonFactory<T> extends ComponentFactory<IconButton> {
     public iconButton(options?: IconButtonOptions, data?: T): IconButton {
-        return this.setupComponent(new IconButton(options).addClass("icon-button", "regular"), data);
+        return this.setupComponent(
+            new IconButton(options)
+                .addClass("icon-button", "regular")
+                .tooltipPosition(TooltipPosition.BOTTOM_CENTER),
+            data
+        );
     }
 }
 
@@ -290,30 +298,30 @@ export class IconButtonEx extends BaseExample {
                 new Div().addClass("icon-button-container").append(
                     ib0a = ibf.iconButton({
                         IconStart: "ios_share",
-                        Title: "Share...",
+                        Tooltip: ["Share..."]
                     }),
                     ib1a = ibf.iconButton({
                         IconStart: "settings",
                         Caption: ["Settings"],
-                        Title: "Open settings dialog",
+                        Tooltip: ["Open settings dialog"]
                     }),
                     ib2a = ibf.iconButton({
                         IconEnd: "print",
                         Caption: ["Print"],
-                        Title: "Print document",
+                        Tooltip: ["Print document"]
                     }),
                     ib3a = ibf.iconButton({
                         IconStart: "wifi",
                         Caption: ["Wifi"],
                         IconEnd: "circle",
-                        Title: "Turn Wifi on"
+                        Tooltip: ["Turn Wifi on"]
                     })
                         .pressed(false)
                         .on("pressed", () => {
                             setTimeout(() => {
                                 ib3a
                                     .toggleClass("wifi-on")
-                                    .title(ib3a.hasClass("wifi-on") ? "Turn Wifi off" : "Turn Wifi on");
+                                    .tooltip(ib3a.hasClass("wifi-on") ? "Turn Wifi off" : "Turn Wifi on");
                             }, 500);
                         })
                 )

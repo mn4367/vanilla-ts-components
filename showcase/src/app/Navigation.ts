@@ -79,8 +79,8 @@ import { RadioButtonEx } from "../examples/@dom/RadioButtonEx.js";
 import { RangeInputEx } from "../examples/@dom/RangeInputEx.js";
 import { SearchInputEx } from "../examples/@dom/SearchInputEx.js";
 import { SectionEx } from "../examples/@dom/SectionEx.js";
-import { SelectEx } from "../examples/@dom/SelectEx.js";
 import { SelectedContentEx } from "../examples/@dom/SelectedContentEx.js";
+import { SelectEx } from "../examples/@dom/SelectEx.js";
 import { SpanEx } from "../examples/@dom/SpanEx.js";
 import { StrongEx } from "../examples/@dom/StrongEx.js";
 import { TemporalInputEx } from "../examples/@dom/TemporalInputEx.js";
@@ -292,7 +292,7 @@ let prevSenderOfNavigateTo: IElementComponent<HTMLElement> | undefined = undefin
  */
 export function navigateTo(target: NAVIGATION_TARGET, sender?: IElementComponent<HTMLElement>, focus?: IElementComponent<HTMLElement>): void {
     // console.log(target, sender);
-    console.time();
+    // console.time();
     prevSenderOfNavigateTo?.removeClass("selected");
     prevSenderOfNavigateTo = sender;
     focus
@@ -569,7 +569,7 @@ export function navigateTo(target: NAVIGATION_TARGET, sender?: IElementComponent
         case "#@components/Viewer":
             break;
         default:
-            console.timeEnd();
+            // console.timeEnd();
             return;
     }
     APP.ExampleContainer.Children[0] !== example && APP.ExampleContainer // Variant 1 (see `App.ts`)
@@ -577,5 +577,5 @@ export function navigateTo(target: NAVIGATION_TARGET, sender?: IElementComponent
         .remove()
         .append(example);
     document.location.hash = target;
-    console.timeEnd();
+    // console.timeEnd();
 };

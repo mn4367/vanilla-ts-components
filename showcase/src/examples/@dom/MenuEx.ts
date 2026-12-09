@@ -25,17 +25,17 @@ const example = new Menu()
     .append(
         new LiUl(
             bf.buttonRegular("Cut")
-                .title("Cut the selected text")
+                .tooltip("Cut the selected text")
                 .on("click", () => console.log("Fake 'Cut text' executed"))
         ),
         new LiUl(
             bf.buttonRegular("Copy")
-                .title("Copy the selected text")
+                .tooltip("Copy the selected text")
                 .on("click", () => console.log("Fake 'Copy text' executed"))
         ),
         new LiUl(
             bf.buttonRegular("Paste")
-                .title("Paste text from the clipboard")
+                .tooltip("Paste text from the clipboard")
                 .on("click", () => console.log("Fake 'Paste text' executed"))
         )
     );
@@ -81,17 +81,17 @@ export class MenuEx extends BaseExample {
                     .append(
                         new LiUl(
                             bf.buttonRegular("Cut")
-                                .title("Cut the selected text")
+                                .tooltip("Cut the selected text")
                                 .on("click", () => console.log("Fake 'Cut text' executed"))
                         ),
                         new LiUl(
                             bf.buttonRegular("Copy")
-                                .title("Copy the selected text")
+                                .tooltip("Copy the selected text")
                                 .on("click", () => console.log("Fake 'Copy text' executed"))
                         ),
                         new LiUl(
                             bf.buttonRegular("Paste")
-                                .title("Paste text from the clipboard")
+                                .tooltip("Paste text from the clipboard")
                                 .on("click", () => console.log("Fake 'Paste text' executed"))
                         )
                     )

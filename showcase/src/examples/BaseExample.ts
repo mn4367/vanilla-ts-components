@@ -7,6 +7,8 @@ import { $ } from "../App.js";
 import { markdown } from "./Drawdown.js";
 
 
+const COPY_CODE_TOOLTIP = "Copy code to clipboard";
+
 /**
  * Container for an example.
  */
@@ -30,22 +32,6 @@ export abstract class BaseExample extends AElementComponentWithInternalUI<Scroll
     }
 
     // #region
-    /** @inheritdoc */
-    public override onBeforeUnmount(): void {
-        this.#scrollOffset = this.ui.ScrollOffset;
-        super.onBeforeUnmount();
-    }
-
-    /** @inheritdoc */
-    public override onDidMount(parent: IElementWithChildrenComponent<HTMLElementWithChildren>): void {
-        super.onDidMount(parent); /*!!*/
-        this.ui.scroll({
-            left: this.#scrollOffset.X,
-            top: this.#scrollOffset.Y,
-            behavior: "instant",
-        });
-    }
-
     /** @inheritdoc */
     protected override buildUI(title?: string): this {
         const content = new Div().addClass("example-content");
@@ -174,7 +160,6 @@ export abstract class BaseExample extends AElementComponentWithInternalUI<Scroll
         //     .addClass("regular", "button-copy-code")
         const copyBtn = new IconButton({ IconStart: "content_copy", Caption: ["Copy"] })
             .addClass("icon-button", "regular", "button-copy-code")
-            .title("Copy code to clipboard")
             .on("click", () => {
                 const code = codeBlock.textContent ?? "";
                 navigator.clipboard.writeText(code)
@@ -196,6 +181,11 @@ export abstract class BaseExample extends AElementComponentWithInternalUI<Scroll
             });
         this.#copyCodeButtons.push(copyBtn);
         codeBlock.parentElement?.insertBefore(copyBtn.DOM, codeBlock);
+        // Native insertion bypasses the mount hook. Set the tooltip now if the example is mounted.
+        // The button is mounted with `insertBefore` and the `DOM` property. This native insertion
+        // bypasses the standard mount/unmount hooks and that which leaves the tooltip invisible.
+        // Setting the tooltip after mounting the button fixes this.
+        copyBtn.DOM.isConnected && copyBtn.tooltip(COPY_CODE_TOOLTIP);
     }
     // #endregion
 
@@ -210,6 +200,33 @@ export abstract class BaseExample extends AElementComponentWithInternalUI<Scroll
         }
         this.#copyCodeButtons = [];
         super.clearOwner();
+    }
+
+    /** @inheritdoc */
+    public override onBeforeUnmount(): void {
+        this.#scrollOffset = this.ui.ScrollOffset;
+        super.onBeforeUnmount();
+    }
+
+    /** @inheritdoc */
+    public override onDidUnmount(): void {
+        super.onDidUnmount();
+        for (const button of this.#copyCodeButtons) {
+            button.Tooltip = undefined;
+        }
+    }
+
+    /** @inheritdoc */
+    public override onDidMount(parent: IElementWithChildrenComponent<HTMLElementWithChildren>): void {
+        super.onDidMount(parent); /*!!*/
+        this.ui.scroll({
+            left: this.#scrollOffset.X,
+            top: this.#scrollOffset.Y,
+            behavior: "instant",
+        });
+        for (const button of this.#copyCodeButtons) {
+            button.tooltip(COPY_CODE_TOOLTIP);
+        }
     }
 
     static {
