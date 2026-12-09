@@ -37,6 +37,7 @@ import { ElementComponentVoidEx } from "../examples/@core/ElementComponentVoidEx
 import { ElementComponentWithChildrenEx } from "../examples/@core/ElementComponentWithChildrenEx.js";
 import { EventBusEx } from "../examples/@core/EventBusEx.js";
 import { CoreIntroductionEx } from "../examples/@core/IntroductionCore.js";
+import { TooltipsEx } from "../examples/@core/TooltipsEx.js";
 import { AddressEx } from "../examples/@dom/AddressEx.js";
 import { AEx } from "../examples/@dom/AEx.js";
 import { BEx } from "../examples/@dom/BEx.js";
@@ -100,6 +101,7 @@ export const NAVIGATION_TARGETS = [
     "#@core/Introduction",
     "#@core/ElementComponentVoid",
     "#@core/ElementComponentWithChildren",
+    "#@core/Tooltips",
     "#@core/EventBus",
     "#@core/Component factories",
     // DOM
@@ -201,6 +203,7 @@ let introductionEx: IntroductionEx;
 let coreIntroductionEx: CoreIntroductionEx;
 let elementComponentVoidEx: ElementComponentVoidEx;
 let elementComponentWithChildrenEx: ElementComponentWithChildrenEx;
+let tooltipsEx: TooltipsEx;
 let eventBusEx: EventBusEx;
 let componentFactoriesEx: ComponentFactoriesEx;
 // DOM
@@ -313,6 +316,9 @@ export function navigateTo(target: NAVIGATION_TARGET, sender?: IElementComponent
             break;
         case "#@core/ElementComponentWithChildren":
             example = elementComponentWithChildrenEx ??= new ElementComponentWithChildrenEx();
+            break;
+        case "#@core/Tooltips":
+            example = tooltipsEx ??= new TooltipsEx();
             break;
         case "#@core/EventBus":
             example = eventBusEx ??= new EventBusEx();
