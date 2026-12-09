@@ -194,6 +194,46 @@
         Orientation[Orientation["ARIA_HORIZONTAL"] = 3] = "ARIA_HORIZONTAL";
         Orientation[Orientation["ARIA_VERTICAL"] = 4] = "ARIA_VERTICAL";
     })(Orientation || (Orientation = {}));
+    /**
+     * All possible _initial_ tooltip positions. The comments below always refer to a position relative
+     * to the owner component. All positions denote a _logical_ position, that means that they depend on
+     * the LTR/RTL direction of the owner. `END_START` means, for example, that the tooltip is placed on
+     * the _right_ side of the owner if the current direction is LTR while with an RTL direction the
+     * tooltip would be placed on the owner's _left_ side (top-aligned with in both cases). For the
+     * horizontal positions (`START_...`, `END_...`) the second value means the vertical alignment:
+     * `..._START` means top-aligned, `..._END` means bottom-aligned and `..._CENTER` means vertically
+     * centered. The enum values here are intentionally strings; this is so that the values can be used
+     * as names for CSS marker classes.
+     */
+    var TooltipPosition;
+    (function (TooltipPosition) {
+        /** Default position, intended to be optically equivalent to `BOTTOM_START`. */
+        TooltipPosition["DEFAULT"] = "";
+        /** Above, inline-start aligned. */
+        TooltipPosition["TOP_START"] = "tt-top-start";
+        /** Above, horizontally centered. */
+        TooltipPosition["TOP_CENTER"] = "tt-top-center";
+        /** Above, inline-end aligned. */
+        TooltipPosition["TOP_END"] = "tt-top-end";
+        /** At the end, top-aligned. */
+        TooltipPosition["END_START"] = "tt-end-start";
+        /** At the end, vertically centered. */
+        TooltipPosition["END_CENTER"] = "tt-end-center";
+        /** At the end, bottom-aligned. */
+        TooltipPosition["END_END"] = "tt-end-end";
+        /** Below, inline-end aligned. */
+        TooltipPosition["BOTTOM_END"] = "tt-bottom-end";
+        /** Below, horizontally centered. */
+        TooltipPosition["BOTTOM_CENTER"] = "tt-bottom-center";
+        /** Below, inline-start aligned. */
+        TooltipPosition["BOTTOM_START"] = "tt-bottom-start";
+        /** At the start, bottom-aligned. */
+        TooltipPosition["START_END"] = "tt-start-end";
+        /** At the start, vertically centered. */
+        TooltipPosition["START_CENTER"] = "tt-start-center";
+        /** At the start, top-aligned. */
+        TooltipPosition["START_START"] = "tt-start-start";
+    })(TooltipPosition || (TooltipPosition = {}));
     // #endregion
     //////////////////////////////
 
@@ -409,7 +449,8 @@
      * returns many elements. Therefore, this function should only be used in sub sections of an app
      * like in a dialog or in panels which require tab key trapping.
      * @param elem The HTML element within which the tab key cycle is to be applied.
-     * @param ev The keyboard event that triggered the tab key cycle.
+     * @param ev The keyboard event that triggered the tab key cycle. If the event's default action has
+     * already been prevented, the function will return immediately.
      * @param preventPropagation If `true`, the event propagation will be stopped when the tab key cycle
      * is applied. Default: `true`.
      * @param selector A CSS selector that selects all tabbable elements within `elem`.\
@@ -419,15 +460,18 @@
      * @todo Improve the implementation to cover more cases of tabbable elements.
      */
     function tabKeyFocusCycle(elem, ev, preventPropagation = true, selector = tabbableElementsSelector) {
+        if (ev.defaultPrevented) {
+            return;
+        }
         const tabbableElements = Array.from(elem.querySelectorAll(selector))
             .filter(e => {
             return e instanceof HTMLElement
                 && !e.classList.contains("disabled")
                 && !e.disabled
-                && !e.hidden
                 && !e.inert
-                && e.style.display !== "none"
-                && e.style.visibility !== "hidden"
+                && !e.hidden
+                && e.ownerDocument.defaultView?.getComputedStyle(e).visibility !== "hidden"
+                && e.ownerDocument.defaultView?.getComputedStyle(e).display !== "none"
                 && (e.hasAttribute("contenteditable") ? ["", "true"].includes(e.contentEditable.trim().toLowerCase()) : true);
         });
         const firstTabbableElement = tabbableElements[0];
@@ -446,6 +490,52 @@
                 firstTabbableElement?.focus?.();
             }
         }
+    }
+    /**
+     * Cycles the focus among child components of a parent component using arrow keys. This means that
+     * pressing the arrow keys will move the focus to the next or previous child component based on the
+     * orientation and the key pressed. If the orientation is evaluated to be horizontal the left and
+     * right arrow keys will be used for moving the focus among child components. If the document
+     * direction is right-to-left, the left and right arrow keys will be reversed. With a vertical
+     * orientation, the up and down arrow keys will be used. If the focus is on the first or last child
+     * component, it will wrap around to the last or first child component, respectively.
+     * @param ev The keyboard event that triggered the arrow key cycle. If the event's default action
+     * has already been prevented or one of the keys `Alt`, `Ctrl`, `Meta`, or `Shift` is pressed, the
+     * function will return immediately.
+     * @param parent The parent component that contains the child components.
+     * @param index The index of the currently focused child component within the `children` array.
+     * @param children The child components among which focus should cycle. If this is `undefined` the
+     * `ElementChildren` property of the parent component will be used.
+     * @param preventPropagation If `true`, the event propagation will be stopped when the arrow key
+     * cycle is applied. Default: `false`.
+     */
+    function arrowKeyFocusCycle(ev, parent, index, children, preventPropagation = false) {
+        if (ev.defaultPrevented || ev.altKey || ev.ctrlKey || ev.metaKey || ev.shiftKey) {
+            return;
+        }
+        if (!children) {
+            children = parent.ElementChildren;
+        }
+        if (index < 0 || index >= children.length) {
+            return;
+        }
+        const orientation = parent.Orientation; // eslint-disable-line jsdoc/require-jsdoc
+        const horizontal = orientation === Orientation.HORIZONTAL || orientation === Orientation.ARIA_HORIZONTAL || orientation === Orientation.NONE || orientation === undefined;
+        let step = ev.key === (horizontal ? "ArrowRight" : "ArrowDown")
+            ? 1
+            : ev.key === (horizontal ? "ArrowLeft" : "ArrowUp")
+                ? -1
+                : 0;
+        if (step === 0) {
+            return;
+        }
+        if (horizontal && parent.DOM.ownerDocument.defaultView?.getComputedStyle(parent.DOM).direction === "rtl") {
+            step = -step;
+        }
+        ev.preventDefault();
+        preventPropagation && ev.stopImmediatePropagation();
+        const next = children[(index + step + children.length) % children.length];
+        next?.focus();
     }
     /**
      * Checks whether the text direction of a component is right-to-left (RTL).\
@@ -964,7 +1054,7 @@
          *   as early as possible.
          * - A component must not remove itself from its parent within `dispose()` since this may lead
          *   lead to problems if a component with child components tries to dispose of its children.
-         * - __Important:__ The expected behaviour of a component with child components is that it also
+         * - __Important:__ The expected behavior of a component with child components is that it also
          *   removes and disposes of all its children when calling `dispose()` on it! Normally this
          *   doesn't have to be implemented for Components that inherit from
          *   `AElementComponentWithChildren` since the implementation of `dispose()` there already does
@@ -1043,6 +1133,16 @@
             }
         }
     }
+    /**
+     * 'Private' helper class for creating DOM text node components without relying on a similar
+     * component available elsewhere (e.g. `Text` class exported from `@vanilla-ts/dom/Text.ts`).
+     */
+    let Text$2 = class Text extends ANodeComponent {
+        constructor(text) {
+            super();
+            this._dom = document.createTextNode(text ?? "");
+        }
+    };
     /**
      * Implementation of `IGlobalDOMAttributes<T>`. Currently these attributes are added as mixins to
      * `AElementComponent` to avoid getting that class really big.
@@ -1377,6 +1477,10 @@
             return this;
         }
     }
+    /** Symbol name for the function that notifies internally on document-connection/-disconnection. */
+    const Tooltip_SyncSubTree = Symbol("Tooltip_SyncSubTree");
+    /** Symbol property key for the DOM element that holds all tooltip elements/components. */
+    const Tooltip_Container = Symbol("Tooltip_Container");
     /**
      * Abstract base implementation of all HTML element based components.
      * @see {@link IElementComponent}
@@ -1389,6 +1493,26 @@
         /** @see Instance property {@link AElementComponent.DefaultCSSClassName}. */
         static get DefaultCSSClassName() {
             return this["__ccn__" + this.name] ?? (this["__ccn__" + this.name] = toKebabCase(this.name)); // eslint-disable-line @typescript-eslint/no-unsafe-return
+        }
+        /**
+         * Default position used when neither the component nor its CSS specifies a tooltip position.
+         * Changes apply the next time a tooltip opens.
+         */
+        static DefaultTooltipPosition = TooltipPosition.DEFAULT;
+        static #tooltipDelays = { Show: 500, Hide: 100 }; // eslint-disable-line jsdoc/require-jsdoc
+        /**
+         * Get/set the current default delays in ms before a tooltip is displayed/hidden. `Show`/`Hide`
+         * are set to `0` if assigned a negative value. The getter returns a copy, modifying it does
+         * nothing. The initial default value for `Show` is `500`, for `Hide` it is `100`. The delays
+         * are applied, if tooltips are set on a component instance.
+         */
+        static get TooltipDelays() {
+            return { ...this.#tooltipDelays };
+        }
+        /** @inheritdoc */
+        static set TooltipDelays(v) {
+            v.Show !== undefined && (this.#tooltipDelays.Show = Math.max(v.Show, 0));
+            v.Hide !== undefined && (this.#tooltipDelays.Hide = Math.max(v.Hide, 0));
         }
         /** The internal flag holding the disabled state of the element. */
         _disabled = false;
@@ -1407,6 +1531,10 @@
         _hidden = false;
         /** The last state of `this._dom.style.visibility`. */
         prevStyleVisibility;
+        /** Container for tooltip elements. */
+        [Tooltip_Container];
+        /** The initial preferred position of a tooltip. */
+        _tooltipPosition = TooltipPosition.DEFAULT;
         /** @inheritdoc */
         ComponentType = ComponentType.ELEMENT;
         /**
@@ -1594,9 +1722,11 @@
                     this.prevStyleDisplay = this._dom.style.display;
                     this._dom.style.display = "none";
                     // Setting `data-invisible` is unbearably slow in WebKit? Therefore it's prefixed
-                    // with `c-`.
+                    // with `c-` (`c` for "component").
                     this._dom.setAttribute("data-c-invisible", "");
                     this._dom.setAttribute("aria-hidden", "true");
+                    this.hideTooltip();
+                    TooltipContainer.hideForOwners(this._dom, true);
                 }
             }
             return this;
@@ -1620,6 +1750,7 @@
                     // it's also prefixed with `c-` (see `visible()`).
                     this._dom.setAttribute("data-c-hidden", "");
                     this._dom.setAttribute("aria-hidden", "true");
+                    TooltipContainer.hideForOwners(this._dom, true);
                 }
                 else {
                     this._dom.style.visibility = this.prevStyleVisibility;
@@ -1676,6 +1807,156 @@
             }
             return this;
         }
+        /**
+         * Recursively synchronize the current tooltip attachment throughout the known component
+         * sub-tree. This also handles/includes the mixed-in `AChildren` implementation.
+         * @param visited Components already processed during this notification.
+         * @internal
+         */
+        [Tooltip_SyncSubTree](visited = new Set()) {
+            if (this.Disposed || visited.has(this)) {
+                return;
+            }
+            visited.add(this);
+            const container = this[Tooltip_Container];
+            if (container) {
+                container.sync();
+                container[Tooltip_SyncSubTree](visited);
+            }
+            /** Children maintained by the `AChildren` mixin (if any). */
+            const children = this[IChildren_Children]; // eslint-disable-line jsdoc/require-jsdoc
+            for (const child of children ?? []) {
+                if (child instanceof AElementComponent) {
+                    child[Tooltip_SyncSubTree](visited);
+                }
+            }
+        }
+        /**
+         * Synchronize tooltip attachments after changing their connection to the DOM (`isConnected`)
+         * without using the `mount` / `unmount` hooks. Components that insert or remove their own DOM
+         * directly also must call `syncTooltipAttachments()` after doing so. Dialogs must also call it
+         * after opening or closing their native dialog element.
+         */
+        syncTooltipAttachments() {
+            this[Tooltip_SyncSubTree]();
+        }
+        /** @inheritdoc */
+        get TooltipPosition() {
+            return this._tooltipPosition;
+        }
+        /** @inheritdoc */
+        set TooltipPosition(v) {
+            this.tooltipPosition(v);
+        }
+        /** @inheritdoc */
+        tooltipPosition(v) {
+            if (v !== this._tooltipPosition) {
+                this._tooltipPosition = v;
+                this[Tooltip_Container]?.position(v);
+            }
+            return this;
+        }
+        /** @inheritdoc */
+        get Tooltip() {
+            return this[Tooltip_Container]?.Children;
+        }
+        /** @inheritdoc */
+        set Tooltip(tooltip) {
+            Array.isArray(tooltip)
+                ? this.tooltip(...tooltip)
+                : tooltip === undefined
+                    ? this.tooltip()
+                    : this.tooltip(tooltip);
+        }
+        /** @inheritdoc */
+        tooltip(...tooltip) {
+            if (tooltip.length === 0) {
+                const container = this[Tooltip_Container];
+                if (container) {
+                    const descriptions = new Set(this.attr("aria-describedby")?.split(/\s+/).filter(Boolean) ?? []);
+                    descriptions.delete(container.DOM.id);
+                    this.attrib("aria-describedby", descriptions.size > 0 ? [...descriptions].join(" ") : null);
+                    container.dispose();
+                    this[Tooltip_Container] = undefined;
+                }
+            }
+            else {
+                const container = this[Tooltip_Container] ??= new TooltipContainer(this._dom, this._tooltipPosition)
+                    .id(cid())
+                    .addClass("__tooltip__")
+                    .role("tooltip")
+                    .popover("hint");
+                container
+                    .clear()
+                    .append(...tooltip.map(e => typeof e === "string" ? (e !== "" ? new Text$2(e) : undefined) : e));
+                const descriptions = new Set(this.attr("aria-describedby")?.split(/\s+/).filter(Boolean) ?? []);
+                descriptions.add(container.DOM.id);
+                this.attrib("aria-describedby", [...descriptions].join(" "));
+                container.sync();
+                container[Tooltip_SyncSubTree]();
+            }
+            return this;
+        }
+        /** @inheritdoc */
+        get TooltipShowing() {
+            return (this[Tooltip_Container]?.DOM.matches(":popover-open") ?? false) && this.DOM.checkVisibility({ visibilityProperty: true }); // eslint-disable-line jsdoc/require-jsdoc
+        }
+        /** @inheritdoc */
+        get TooltipDelays() {
+            return { ...(this[Tooltip_Container]?.Delays ?? AElementComponent.TooltipDelays) };
+        }
+        /** @inheritdoc */
+        set TooltipDelays(v) {
+            this.tooltipDelays(v);
+        }
+        /** @inheritdoc */
+        tooltipDelays(v) {
+            this[Tooltip_Container]?.delays(v);
+            return this;
+        }
+        /**
+         * Returns the current internal tooltip container component or `undefined`, if there are no
+         * tooltips set (i.e. `<instance>.Tooltip.length === 0`). This is supported only for a few use
+         * cases like custom styling of individual tooltip containers, inspecting tooltip children,
+         * removing children with `remove()` (if they have to be reused) or for designing custom
+         * components. Using the container for other purposes is technically possible but not supported,
+         * as this may lead to problems that have not been covered.
+         * @returns The current internal tooltip container component (if any).
+         */
+        get TooltipContainer() {
+            return this[Tooltip_Container];
+        }
+        /**
+         * Provides access to the current internal tooltip container component or `undefined`, if there
+         * are no tooltips set (i.e. `<instance>.Tooltip.length === 0`). This is supported only for a
+         * few use cases: custom styling of individual tooltip containers and removing tooltip children
+         * with `remove()` (if they absolutely have to be reused). Using the container for any other
+         * purpose is technically possible but not supported, as this may lead to problems that have not
+         * been covered.
+         * @param cb A callback which gets passed the internal tooltip container, if any.
+         * @returns This instance.
+         */
+        tooltipContainer(cb) {
+            cb(this[Tooltip_Container]);
+            return this;
+        }
+        /** @inheritdoc */
+        showTooltip() {
+            this[Tooltip_Container]?.show();
+            return this;
+        }
+        /** @inheritdoc */
+        hideTooltip() {
+            this[Tooltip_Container]?.hide();
+            return this;
+        }
+        /**
+         * Close open tooltips whose owners are in the given DOM subtree.
+         * @param root The root of the subtree to close tooltips in.
+         */
+        hideOpenTooltipsIn(root) {
+            TooltipContainer.hideForOwners(root, false);
+        }
         /** @inheritdoc */
         focus(options) {
             this.Disabled || this._dom.focus(options);
@@ -1690,11 +1971,22 @@
         onDidUnmount() {
             this._parentDisabled && this.parentDisabled(false);
             super.onDidUnmount();
+            this[Tooltip_SyncSubTree]();
         }
         /** @inheritdoc */
         onBeforeMount(parent) {
             super.onBeforeMount(parent);
             (parent.Disabled || parent.ParentDisabled) && this.parentDisabled(true);
+        }
+        /** @inheritdoc */
+        onDidMount(parent) {
+            super.onDidMount(parent);
+            this[Tooltip_SyncSubTree]();
+        }
+        /** @inheritdoc */
+        dispose() {
+            this.tooltip();
+            super.dispose();
         }
     }
     /**
@@ -2174,18 +2466,7 @@
      * Abstract base implementation of a component, *that does allow* adding child components.
      */
     class AElementComponentWithChildren extends AElementComponent {
-        /**
-         * Inner helper class for creating DOM text node components without relying on a similar
-         * component available elsewhere (e.g. `Text` class exported from `@vanilla-ts/dom/Text.ts`).
-         */
-        static #DOMTextNode_;
         static {
-            AElementComponentWithChildren.#DOMTextNode_ = class Text extends ANodeComponent {
-                constructor(text) {
-                    super();
-                    this._dom = document.createTextNode(text);
-                }
-            };
             /** Mixin the IChildren implementation (which has to target `this._dom`). */
             mixin(false, AElementComponentWithChildren, AChildren);
         }
@@ -2253,14 +2534,18 @@
         set Phrase(phrase) {
             Array.isArray(phrase)
                 ? this.phrase(...phrase)
-                : this.phrase(phrase);
+                : phrase === undefined
+                    ? this.phrase()
+                    : this.phrase(phrase);
         }
         /** @inheritdoc */
         phrase(...phrase) {
             this.clear();
-            phrase.length === 1 && typeof phrase[0] === "string"
-                ? this._dom.textContent = phrase[0]
-                : this.append(...phrase.map(e => (typeof e === "string" ? new AElementComponentWithChildren.#DOMTextNode_(e) : e)));
+            phrase.length === 0 // eslint-disable-line @typescript-eslint/no-unused-expressions
+                ? undefined
+                : phrase.length === 1 && typeof phrase[0] === "string"
+                    ? this._dom.textContent = phrase[0]
+                    : this.append(...phrase.map(e => (typeof e === "string" ? new Text$2(e) : e)));
             return this;
         }
         /** @inheritdoc */
@@ -2270,8 +2555,10 @@
         /** @inheritdoc */
         set Rephrase(phrase) {
             Array.isArray(phrase)
-                ? this.rephrase(...phrase)
-                : this.rephrase(phrase);
+                ? this.phrase(...phrase)
+                : phrase === undefined
+                    ? this.rephrase()
+                    : this.rephrase(phrase);
         }
         /** @inheritdoc */
         rephrase(...phrase) {
@@ -2298,6 +2585,441 @@
          */
         dispose() {
             this.clear();
+            super.dispose();
+        }
+    }
+    /**
+     * Implementation of the container which is used internally by `AElementComponent` to host the
+     * components/parts of a tooltip.
+     */
+    class TooltipContainer extends AElementComponentWithChildren {
+        /**
+         * A shared tooltip DOM host for each document or enclosing dialog. This host does not own the
+         * tooltips, it is only used as a container for the tooltips (also containers or components that
+         * are typically based on a `div` element).
+         */
+        static #hosts = new WeakMap();
+        /** Managed hosts, including detached hosts which are cached for reuse. */
+        static #hostElements = new WeakSet();
+        /** Currently open tooltips, grouped by the document of their popover. */
+        static #openByDocument = new WeakMap();
+        /** Tooltip positions that may be selected through CSS. */
+        static #positions = Object.values(TooltipPosition);
+        /** Positions that explicitly center the tether on the owner. */
+        static #centeredPositions = TooltipContainer.#positions.filter(position => position.endsWith("-center"));
+        #owner;
+        #position;
+        #appliedPosition = TooltipPosition.DEFAULT;
+        #content;
+        #tooltipEvents = new AbortController();
+        #windowEvents;
+        #openSet;
+        #hideFnc = this.hide.bind(this);
+        #tooltipHovered = false;
+        #updateTimer;
+        #delays; // eslint-disable-line jsdoc/require-jsdoc
+        #view = null;
+        /**
+         * Create the content container.
+         * @param owner The DOM element this tooltip refers to.
+         * @param position The tooltip position requested by the owner component.
+         * @param delays The delays in ms before a tooltip is displayed/hidden. Negative values for
+         * `Show` and/or `Hide` are set to `0`. Default: `AElementComponent.TooltipDelays`.
+         */
+        constructor(owner, position, delays = AElementComponent.TooltipDelays) {
+            super();
+            this._dom = owner.ownerDocument.createElement("div");
+            this.#position = position;
+            this.#applyPosition(position);
+            this.#delays = { Show: Math.max(delays.Show, 0), Hide: Math.max(delays.Hide, 0) }; // eslint-disable-line jsdoc/require-jsdoc
+            this.#content = owner.ownerDocument.createElement("div");
+            this.#content.className = "__tooltip-content__";
+            this._dom.appendChild(this.#content);
+            this.setChildrenDOMTarget(this.#content);
+            this.#owner = owner;
+            const listenerOptions = { signal: this.#tooltipEvents.signal }; // eslint-disable-line jsdoc/require-jsdoc
+            for (const type of ["pointerenter", "pointerleave", "pointercancel"]) {
+                this.#owner.addEventListener(type, this.#onOwnerPointer, listenerOptions);
+                this.DOM.addEventListener(type, this.#onTooltipPointer, listenerOptions);
+            }
+            this.DOM.addEventListener("beforetoggle", this.#onBeforeToggle, listenerOptions);
+        }
+        /**
+         * Close open tooltips whose owners are in the given DOM subtree.
+         * @param root The root of the affected subtree.
+         * @param onlyInvisible Whether to close tooltips only if their owners are invisible.
+         */
+        static hideForOwners(root, onlyInvisible) {
+            const openTooltips = this.#openByDocument.get(root.ownerDocument);
+            if (!openTooltips) {
+                return;
+            }
+            for (const tooltip of openTooltips) {
+                if (root.contains(tooltip.#owner) && (!onlyInvisible || !tooltip.#owner.checkVisibility({ visibilityProperty: true }))) { // eslint-disable-line jsdoc/require-jsdoc
+                    tooltip.hide();
+                }
+            }
+        }
+        /**
+         * Get/set the delays in ms before a tooltip is displayed/hidden. `Show`/`Hide` are set to `0`
+         * if assigned a negative value.
+         */
+        get Delays() {
+            return { ...this.#delays };
+        }
+        /** @inheritdoc */
+        set Delays(v) {
+            this.delays(v);
+        }
+        /**
+         * Set the delays in ms before a tooltip is displayed/hidden. `Show`/`Hide` are set to `0` if
+         * assigned a negative value.
+         * @param v An object with the delays for displaying/hiding tooltips.
+         * @param v.Show The delays in ms before a tooltip is displayed (optional).
+         * @param v.Hide The delays in ms before a tooltip is hidden (optional).
+         * @returns This instance.
+         */
+        delays(v) {
+            v.Show !== undefined && (this.#delays.Show = Math.max(v.Show, 0));
+            v.Hide !== undefined && (this.#delays.Hide = Math.max(v.Hide, 0));
+            return this;
+        }
+        /**
+         * Update the requested tooltip position, including while the tooltip is open.
+         * @param position The position requested by the owner component.
+         */
+        position(position) {
+            this.#position = position;
+            if (position === TooltipPosition.DEFAULT && this.DOM.matches(":popover-open")) {
+                const style = this.#owner.ownerDocument.defaultView?.getComputedStyle(this.#owner);
+                this.#applyPosition(this.#resolvePosition(style));
+            }
+            else {
+                this.#applyPosition(position);
+            }
+            this.syncTether();
+        }
+        /** Show the tooltip. */
+        show() {
+            const dom = this.DOM;
+            try {
+                if (dom.isConnected && this.#owner.ownerDocument.hasFocus() && !dom.matches(":popover-open") && this.#owner.checkVisibility({ visibilityProperty: true })) { // eslint-disable-line jsdoc/require-jsdoc
+                    const style = dom.ownerDocument.defaultView?.getComputedStyle(this.#owner);
+                    // The shared host can have a different direction than the owner.
+                    dom.dir = style?.direction ?? "";
+                    this.#applyPosition(this.#resolvePosition(style));
+                    const tetherScope = this.#owner.closest(".tt-tether, .tt-no-tether");
+                    const tetherEnabled = tetherScope
+                        ? !tetherScope.classList.contains("tt-no-tether")
+                        : style?.getPropertyValue("--tooltip-tether-enabled").trim() === "1";
+                    dom.classList.toggle("tt-tether", tetherEnabled);
+                    dom.showPopover({ source: this.#owner }); // eslint-disable-line jsdoc/require-jsdoc
+                }
+            }
+            finally {
+                if (dom.matches(":popover-open")) {
+                    this.#registerOpen();
+                    this.syncTether();
+                    this.#startWatchingWindow();
+                    const dialog = dom.closest("dialog");
+                    const signal = this.#windowEvents?.signal;
+                    if (signal) {
+                        dom.ownerDocument.addEventListener("scroll", this.#onScroll, { capture: true, passive: true, signal }); // eslint-disable-line jsdoc/require-jsdoc
+                        if (dialog?.open) {
+                            dialog.addEventListener("keydown", this.#onKeyDown, { capture: true, signal }); // eslint-disable-line jsdoc/require-jsdoc
+                        }
+                    }
+                }
+                else if (this.#updateTimer === undefined) {
+                    this.#stopWatchingWindow();
+                }
+            }
+        }
+        ;
+        /** Hide the tooltip. */
+        hide() {
+            clearTimeout(this.#updateTimer);
+            this.#updateTimer = undefined;
+            this.#stopWatchingWindow();
+            if (this.DOM.matches(":popover-open")) {
+                this.DOM.hidePopover();
+            }
+        }
+        ;
+        /**
+         * Called by `AElementComponent` on various occasions (e.g. events triggered by `IChildren`).
+         * Depending on the new state the tooltip must be closed.
+         */
+        sync() {
+            const previousHost = this.DOM.parentNode;
+            const wasConnected = this.DOM.isConnected;
+            this.#syncAttachment();
+            const connected = this.DOM.isConnected;
+            const view = this.#owner.ownerDocument.defaultView;
+            if (!this.DOM.isConnected || this.DOM.parentNode !== previousHost || view !== this.#view) {
+                clearTimeout(this.#updateTimer);
+                this.#updateTimer = undefined;
+                this.#tooltipHovered = false;
+                this.#stopWatchingWindow();
+            }
+            this.#view = view;
+            if (!wasConnected && connected && this.#owner.matches(":hover")) {
+                this.#tooltipHovered = true;
+                this.#update(this.#delays.Show);
+            }
+            this.syncTether();
+        }
+        /**
+         * Position the tether (if any) using the rendered geometry after CSS has applied its fallbacks.
+         */
+        syncTether() {
+            const tooltip = this.DOM;
+            if (!tooltip.classList.contains("tt-tether") || !tooltip.matches(":popover-open")) {
+                return;
+            }
+            const ownerBox = this.#owner.getBoundingClientRect();
+            const tooltipBox = tooltip.getBoundingClientRect();
+            const sharesWidth = ownerBox.left < tooltipBox.right && tooltipBox.left < ownerBox.right;
+            const sharesHeight = ownerBox.top < tooltipBox.bottom && tooltipBox.top < ownerBox.bottom;
+            let side;
+            if (sharesWidth && tooltipBox.top >= ownerBox.bottom) {
+                side = "top";
+            }
+            else if (sharesWidth && tooltipBox.bottom <= ownerBox.top) {
+                side = "bottom";
+            }
+            else if (sharesHeight && tooltipBox.left >= ownerBox.right) {
+                side = "left";
+            }
+            else if (sharesHeight && tooltipBox.right <= ownerBox.left) {
+                side = "right";
+            }
+            if (!side) {
+                delete tooltip.dataset.tetherSide;
+                return;
+            }
+            const horizontal = side === "top" || side === "bottom";
+            const ownerStart = horizontal ? ownerBox.left : ownerBox.top;
+            const ownerEnd = horizontal ? ownerBox.right : ownerBox.bottom;
+            const tooltipStart = horizontal ? tooltipBox.left : tooltipBox.top;
+            const tooltipEnd = horizontal ? tooltipBox.right : tooltipBox.bottom;
+            let target = (ownerStart + ownerEnd) / 2;
+            if (!TooltipContainer.#centeredPositions.some(position => tooltip.classList.contains(position))) {
+                // The default is bottom-start. Use the shared edge for it and other non-centered positions.
+                target = (Math.max(ownerStart, tooltipStart) + Math.min(ownerEnd, tooltipEnd)) / 2;
+            }
+            // Absolute insets start at the padding box; center the tether on the outer border edge.
+            const style = tooltip.ownerDocument.defaultView?.getComputedStyle(tooltip);
+            const borderStart = parseFloat((horizontal ? style?.borderLeftWidth : style?.borderTopWidth) ?? "0");
+            tooltip.dataset.tetherSide = side;
+            tooltip.style.setProperty("--_tooltip-tether-offset", `${target - tooltipStart - borderStart}px`);
+            tooltip.style.setProperty("--_tooltip-tether-edge", style?.getPropertyValue(`border-${side}-width`) || "0px");
+        }
+        /**
+         * Resolve the preferred position from the component, its CSS and the static default.
+         * @param style The computed style of the tooltip owner.
+         * @returns The position to apply.
+         */
+        #resolvePosition(style) {
+            if (this.#position !== TooltipPosition.DEFAULT) {
+                return this.#position;
+            }
+            const css = (style?.getPropertyValue("--tooltip-default-position") ?? "").trim().replace(/^(["'])(.*)\1$/u, "$2");
+            const cssPosition = TooltipContainer.#positions.find(position => position !== TooltipPosition.DEFAULT && position === css);
+            return cssPosition ?? AElementComponent.DefaultTooltipPosition;
+        }
+        /**
+         * Replace the currently applied position class.
+         * @param position The resolved tooltip position.
+         */
+        #applyPosition(position) {
+            if (position !== this.#appliedPosition) {
+                this.removeClass(this.#appliedPosition).addClass(position);
+                this.#appliedPosition = position;
+            }
+        }
+        /** Register this tooltip after the popover has opened. */
+        #registerOpen() {
+            const doc = this.DOM.ownerDocument;
+            let open = TooltipContainer.#openByDocument.get(doc);
+            if (!open) {
+                open = new Set();
+                TooltipContainer.#openByDocument.set(doc, open);
+            }
+            open.add(this);
+            this.#openSet = open;
+        }
+        /** Unregister this tooltip when it closes or is disposed of. */
+        #unregisterOpen() {
+            this.#openSet?.delete(this);
+            this.#openSet = undefined;
+        }
+        /**
+         * Detaches a tooltip (DOM node only) without disposing its content. Its host is also removed,
+         * if it no longer contains other tooltips.
+         */
+        #detach() {
+            const tooltip = this.DOM;
+            const host = tooltip.parentElement;
+            tooltip.matches(":popover-open") && tooltip.hidePopover();
+            tooltip.remove();
+            if (host && TooltipContainer.#hostElements.has(host) && !host.hasChildNodes()) {
+                host.remove();
+            }
+        }
+        /**
+         * Attaches a tooltip (container) to its owner's document, or detaches it without disposing its
+         * content. Hosts are kept separate from the components child collection. Dialogs keep their own
+         * tooltips inside the (modal) dialog's non-inert subtree.
+         */
+        #syncAttachment() {
+            const owner = this.#owner;
+            const tooltip = this.DOM;
+            const doc = owner.ownerDocument;
+            const dialog = owner.closest("dialog");
+            const target = dialog ?? doc.body;
+            if (!owner.isConnected || !target || (dialog && !dialog.open)) {
+                this.#detach();
+                return;
+            }
+            const scope = dialog ?? doc;
+            let host = TooltipContainer.#hosts.get(scope);
+            if (!host) {
+                host = doc.createElement("div");
+                host.id = dialog ? "__TOOLTIPS__" + cid() : "__TOOLTIPS__";
+                host.style.display = "contents";
+                TooltipContainer.#hosts.set(scope, host);
+                TooltipContainer.#hostElements.add(host);
+            }
+            if (tooltip.parentNode !== host) {
+                this.#detach();
+                host.appendChild(tooltip);
+            }
+            if (host.parentNode !== target) {
+                target.appendChild(host);
+            }
+        }
+        /**
+         * Shows/hides the tooltip after a timeout.
+         * @param timeOut The timeout in ms for the update timer.
+         */
+        #update(timeOut) {
+            clearTimeout(this.#updateTimer);
+            if (this.#tooltipHovered && this.DOM.isConnected) {
+                this.#startWatchingWindow();
+            }
+            else if (!this.DOM.matches(":popover-open")) {
+                this.#stopWatchingWindow();
+            }
+            this.#updateTimer = setTimeout(() => {
+                this.#updateTimer = undefined;
+                if (!this.#tooltipHovered) {
+                    this.hide();
+                }
+                else if (this.#owner.matches(":hover")) {
+                    this.show();
+                }
+                else if (!this.DOM.matches(":popover-open")) {
+                    this.#stopWatchingWindow();
+                }
+            }, timeOut);
+        }
+        /** Install global listeners which handle tooltip display on various window events. */
+        #startWatchingWindow() {
+            if (this.#windowEvents || !this.#view) {
+                return;
+            }
+            this.#windowEvents = new AbortController();
+            const options = { signal: this.#windowEvents.signal }; // eslint-disable-line jsdoc/require-jsdoc
+            this.#view.addEventListener("blur", this.#hideFnc, options);
+            this.#view.addEventListener("resize", this.#hideFnc, options);
+            this.#view?.addEventListener("focus", () => {
+                this.#tooltipHovered = this.#owner.matches(":hover");
+                this.#update(this.#delays.Show);
+            }, options);
+        }
+        /** Release all window listeners and reset the tether state. */
+        #stopWatchingWindow() {
+            this.#windowEvents?.abort();
+            this.#windowEvents = undefined;
+            delete this.DOM.dataset.tetherSide;
+        }
+        /**
+         * Handle the pointer enter event on the tooltip owner.
+         * @param event The pointer event.
+         */
+        #onOwnerPointer = (event) => {
+            if (event.pointerType !== "touch") {
+                if (event.type === "pointerleave" && !this.#owner.checkVisibility({ visibilityProperty: true })) { // eslint-disable-line jsdoc/require-jsdoc
+                    this.hide();
+                    return;
+                }
+                this.#tooltipHovered = event.type === "pointerenter";
+                this.#update(this.#tooltipHovered ? this.#delays.Show : this.#delays.Hide);
+            }
+        };
+        /**
+         * Handle the pointer event on the tooltip itself. Hovering over the tooltip will prevent
+         * closing it.
+         * @param event The tooltip pointer event.
+         */
+        #onTooltipPointer = (event) => {
+            if (event.pointerType !== "touch") {
+                this.#tooltipHovered = event.type === "pointerenter";
+                this.#update(this.#tooltipHovered ? this.#delays.Show : this.#delays.Hide);
+            }
+        };
+        /**
+         * Closes an open tooltip on pressing `Escape`. This is done before a surrounding dialog (if
+         * any) handles the `Escape` key.
+         * @param event The keyboard event.
+         */
+        #onKeyDown = (event) => {
+            if (event.key !== "Escape" || !this.DOM.matches(":popover-open")) {
+                return;
+            }
+            event.preventDefault();
+            event.stopImmediatePropagation();
+            this.hide();
+        };
+        /**
+         * Close the tooltip when the anchor's scroll context moves.
+         * @param event The scroll event.
+         */
+        #onScroll = (event) => {
+            const target = event.target;
+            if (target?.contains(this.#owner)) {
+                this.hide();
+            }
+        };
+        /**
+         * Observe native tooltip state changes, this includes pressing `Esc` and clicking outside the
+         * tooltip.
+         * @param event The popover state change.
+         */
+        #onBeforeToggle = (event) => {
+            if (event.target !== this.DOM) {
+                return;
+            }
+            clearTimeout(this.#updateTimer);
+            this.#updateTimer = undefined;
+            if (event.newState === "closed") {
+                this.#unregisterOpen();
+                this.#tooltipHovered = false;
+                this.#stopWatchingWindow();
+            }
+        };
+        /** @inheritdoc */
+        clearOwner() {
+            this.#content.replaceChildren();
+        }
+        /** @inheritdoc */
+        dispose() {
+            this.#detach();
+            this.#unregisterOpen();
+            clearTimeout(this.#updateTimer);
+            this.#stopWatchingWindow();
+            this.#tooltipEvents.abort();
             super.dispose();
         }
     }
@@ -2365,12 +3087,24 @@
      * ```
      */
     class AElementComponentWithInternalUI extends AElementComponent {
-        // export abstract class AElementComponentWithInternalUI<UI extends (IElementComponent<HTMLElement> & IChildren), EventMap extends EventMapVoid = DefaultEventMap> extends AElementComponent<HTMLElement, EventMap> {
         /** The container which constitutes the component tree/user interface of the component. */
         ui;
         #mountUI;
         #initialized = false;
         #disposing = false;
+        /**
+         * @inheritdoc
+         * @internal
+         */
+        [Tooltip_SyncSubTree](visited = new Set()) {
+            if (this.Disposed || visited.has(this)) {
+                return;
+            }
+            super[Tooltip_SyncSubTree](visited);
+            if (this.ui instanceof AElementComponent) {
+                this.ui[Tooltip_SyncSubTree](visited);
+            }
+        }
         /** @inheritdoc */
         text(_text) {
             throw new Error("'text()' can't be used on 'AElementComponentWithInternalUI'.");
@@ -2601,19 +3335,7 @@
      * ```
      */
     class AEventBus {
-        static busElementClass;
         static busRegistry = new Map();
-        static {
-            /**
-             * Private class for a `Text` component which handles custom events.
-             */
-            AEventBus.busElementClass = class BusElement extends ANodeComponent {
-                constructor(name) {
-                    super();
-                    this._dom = document.createTextNode(name + "-EventBus");
-                }
-            };
-        }
         bus;
         name;
         wrappedListeners = [];
@@ -2627,7 +3349,7 @@
                 throw new Error(`AEventBus: an event bus with the name '${name}' already exists.`);
             }
             this.name = name;
-            this.bus = new AEventBus.busElementClass(name);
+            this.bus = new Text$2(name + "-EventBus");
             AEventBus.busRegistry.set(this.name, this);
         }
         /**
@@ -4030,6 +4752,31 @@
                 }
             }
             return this;
+        }
+    }
+    /**
+     * An orientation mixin that chooses the ARIA orientation variant or the normal orientation
+     * depending on the ARIA role of the DOM element of the component. If this is mixed in to a
+     * component in addition to the `OrientationAttr` mixin (after it!), it will automatically choose
+     * the appropriate orientation variant.
+     */
+    class AriaOrientationAttr extends OrientationAttr {
+        /** @inheritdoc */
+        orientation(v) {
+            const vertical = v === Orientation.VERTICAL || v === Orientation.ARIA_VERTICAL;
+            const hasARIAOrientation = [
+                "scrollbar", "select", "separator", "slider", "tablist", "toolbar", "listbox", "menu",
+                "menubar", "radiogroup", "tree", "treegrid"
+            ].includes(this.DOM.role);
+            return super.orientation(v === Orientation.NONE
+                ? Orientation.NONE
+                : hasARIAOrientation
+                    ? vertical
+                        ? Orientation.ARIA_VERTICAL
+                        : Orientation.ARIA_HORIZONTAL
+                    : vertical
+                        ? Orientation.VERTICAL
+                        : Orientation.HORIZONTAL);
         }
     }
     /**
@@ -6298,24 +7045,6 @@
     }
 
     /**
-     * SelectedContent component (`<selectedcontent>`). Displays a clone of the currently selected
-     * `<option>` content inside the first child `<button>` of a customizable `<select>` element. Its
-     * contents are managed by the user agent and therefore cannot be added through the component API.
-     * @see https://developer.mozilla.org/en-US/docs/Web/HTML/Reference/Elements/selectedcontent
-     */
-    class SelectedContent extends AElementComponent {
-        // @ts-expect-error ---
-        #brand;
-        /**
-         * Create SelectedContent component.
-         */
-        constructor() {
-            super();
-            this._dom = document.createElement("selectedcontent");
-        }
-    }
-
-    /**
      * Section component (`<section>`). Represents a generic standalone section of a document, which
      * should usually have a heading.
      * @see https://developer.mozilla.org/en-US/docs/Web/HTML/Reference/Elements/section
@@ -6539,6 +7268,24 @@
         static {
             /** Mixin additional DOM attributes/properties. */
             mixinDOMProperties(this, (AutocompleteAttr), (MultipleAttr), (NameAttr), (NativeDisabledAttr), (RequiredAttr), (SizeAttr), (ValueAttr));
+        }
+    }
+
+    /**
+     * SelectedContent component (`<selectedcontent>`). Displays a clone of the currently selected
+     * `<option>` content inside the first child `<button>` of a customizable `<select>` element. Its
+     * contents are managed by the user agent and therefore cannot be added through the component API.
+     * @see https://developer.mozilla.org/en-US/docs/Web/HTML/Reference/Elements/selectedcontent
+     */
+    class SelectedContent extends AElementComponent {
+        // @ts-expect-error ---
+        #brand;
+        /**
+         * Create SelectedContent component.
+         */
+        constructor() {
+            super();
+            this._dom = document.createElement("selectedcontent");
         }
     }
 
@@ -6838,6 +7585,23 @@
         }
     }
 
+    /**
+     * Converts text to an array of `Text` components, replacing each newline (`\n`) with a `Br`
+     * component.
+     * @param text The text to format.
+     * @see {@link Br}
+     * @see {@link Text}
+     * @returns An array of `Text` and `Br` components.
+     */
+    function lines(text) {
+        const parts = text.split(/(\n)/);
+        const result = [];
+        for (const part of parts) {
+            part && result.push(part === "\n" ? new Br() : new Text$1(part));
+        }
+        return result;
+    }
+
     /** Custom 'busy' event for BusyOverlays. */
     class BusyOverlayBusyEvent extends ACustomComponentEvent {
         /**
@@ -7030,6 +7794,7 @@
                     }
                     delay !== undefined && this.style("animationDelay", `${Math.max(0, delay)}ms`);
                     this.ui.showModal();
+                    this.syncTooltipAttachments();
                     await new Promise(resolve => setTimeout(resolve, 1));
                 }
             }
@@ -7048,6 +7813,7 @@
                     if (!this.Parent) {
                         this.DOM.remove();
                     }
+                    this.syncTooltipAttachments();
                     this.delay(this._delay);
                 }
             }
@@ -7062,6 +7828,7 @@
             if (!this.Parent) {
                 this.DOM.remove();
             }
+            this.syncTooltipAttachments();
             this.delay(this._delay);
             this.busyCount = 0;
         }
@@ -7183,6 +7950,7 @@
             result.IconEnd = from?.IconEnd !== undefined ? from.IconEnd : to?.IconEnd ?? null;
             result.Caption = from?.Caption !== undefined ? [...from.Caption] : to?.Caption ?? [];
             result.Title = from?.Title !== undefined ? from.Title : to?.Title ?? null;
+            result.Tooltip = from?.Tooltip !== undefined ? [...from.Tooltip] : to?.Tooltip ?? [];
             result.Horizontal = from?.Horizontal !== undefined ? from.Horizontal : to?.Horizontal ?? true;
             return result;
         }
@@ -7205,12 +7973,23 @@
         }
         /**
          * Get/set the icon button options. The returned object is a _copy_, modifying this copy has no
-         * effect on the corresponding icon button instance.
+         * effect on the corresponding icon button instance.\
+         * __Note:__ The returned copy may not have the same content as the options object passed to the
+         * constructor or to `options()`/`swapOptions()`. Instead it returns the real current state of
+         * the icon button instance, that means, if `phrase()`/`Phrase` or `tooltip()`/`Tooltip` were
+         * used in the meantime to modify the instance the returned object will contain these changes as
+         * well.
          */
         get Options() {
+            const children = this.btnPhrase.Children;
+            const text = this.btnPhrase.Text;
             return {
                 ...this._options,
-                Caption: [...this._options.Caption] // eslint-disable-line jsdoc/require-jsdoc
+                /* eslint-disable jsdoc/require-jsdoc */
+                Title: this.Title,
+                Caption: children.length > 0 ? children : text ? [text] : [],
+                Tooltip: this.Tooltip ?? []
+                /* eslint-enable */
             };
         }
         /** @inheritdoc */
@@ -7224,14 +8003,51 @@
          */
         options(options) {
             IconButton.mergeOptionsFromTo(options, this._options);
+            const tooltip = this._options.Tooltip;
+            const container = this.TooltipContainer;
+            if (container) {
+                const reuse = container.Children.filter(child => tooltip.some(phrase => phrase === child));
+                reuse.length > 0 && container.remove(...reuse);
+            }
             return this
                 .setIcon(this._options.IconStart, true)
                 .rephrase(...this._options.Caption)
                 .setIcon(this._options.IconEnd, false)
                 .title(this._options.Title)
+                .tooltip(...tooltip)
                 .setSingleIcon()
                 .removeClass("horizontal", "vertical")
                 .addClass(this._options.Horizontal ? "horizontal" : "vertical");
+        }
+        /**
+         * Swap the options for the icon button. The usual behavior of `options()` is that every
+         * component instance used for `<options>.Caption` and `<options>.Tooltip` is disposed of, if
+         * new options are applied. The same is true, if `phrase()`/`Phrase` or `tooltip()`/`Tooltip` is
+         * used on the icon button instcance itself, both will dispose of the previous component
+         * instances. With `swapOptions()` no component instance are disposed of, instead the caller is
+         * responsible for disposing them. `swapOptions()` can be useful, if a button needs to change
+         * its _visual_ apperance, for example, if two different looks are to be applied and the looks
+         * are stored in two `IconButtonOptions` objects. In this case component instances in the two
+         * objects will be retained.
+         * @param next The new icon button options to be used.
+         * @returns The previous icon button options. This is the result of using the getter `Options`
+         * before swapping; see there for what this returns.
+         */
+        swapOptions(next) {
+            const previous = this.Options;
+            this._options = {};
+            IconButton.mergeOptionsFromTo(next, this._options);
+            this.TooltipContainer?.remove();
+            this
+                .setIcon(this._options.IconStart, true)
+                .rephrase(...this._options.Caption)
+                .setIcon(this._options.IconEnd, false)
+                .title(this._options.Title)
+                .tooltip(...this._options.Tooltip)
+                .setSingleIcon()
+                .removeClass("horizontal", "vertical")
+                .addClass(this._options.Horizontal ? "horizontal" : "vertical");
+            return previous;
         }
         /**
          * Get/set the persistent pressed state of the button through the `aria-pressed` attribute.
@@ -7426,14 +8242,13 @@
         contentContainer;
         _weakUndisclosed;
         _disclosed;
-        disclosedBtnOptions = {};
-        undisclosedBtnOptions = {};
+        inactiveButtonOptions;
         _appearance;
         vertical;
         _animatable = false;
         fncOnTransitionEnd = this.onTransitionEnd.bind(this);
         /**
-         * Creates DisclosureContainer component.
+         * Create DisclosureContainer component.
          * @param header The header content (components or string). In the case of a single string, the
          * header content is a `Span` component with the string as the content. In the case of an array,
          * every string element in the array is converted to a `Text` component. If `undefined` or an
@@ -7444,13 +8259,13 @@
          * @param disclosedBtnOptions The options for the disclosure button (`IconButton`) if the
          * disclosure container is in _disclosed_ state. Default: `{ Caption: ["-"] }`.\
          * __Note:__ When the disclosure container is disposed of it will also dispose of any component
-         * that is found in the array `Caption`! If the components in this array are to be retained, new
-         * empty options must be set first before the disclosure container is disposed of.
+         * that is found in the arrays `Caption` and `Tooltip`! If the components in these arrays are to
+         * be retained, they have to be extracted before.
          * @param undisclosedBtnOptions The options for the disclosure button (`IconButton`) if the
          * disclosure container is in _undisclosed_ state. Default: `{ Caption: ["+"] }`.\
          * __Note:__ When the disclosure container is disposed of it will also dispose of any component
-         * that is found in the array `Caption`! If the components in this array are to be retained, new
-         * empty options must be set first before the disclosure container is disposed of.
+         * that is found in the arrays `Caption` and `Tooltip`! If the components in these arrays are to
+         * be retained, they have to be extracted before.
          * @param disclosed `true`, if the initial state of the disclosure container is 'disclosed',
          * otherwise `false`. Default: `true`.
          * @param weakUndisclosed There are two ways of 'hiding'/'unhiding' the inner content container:
@@ -7470,9 +8285,11 @@
         undisclosedBtnOptions = { Caption: ["+"] }, // eslint-disable-line jsdoc/require-jsdoc
         disclosed = true, weakUndisclosed = false, appearance = DisclosureContainerAppearance.TOP_START, animatable = false) {
             super();
-            super.initialize()
-                .disclosedButtonOptions(disclosedBtnOptions)
-                .undisclosedButtonOptions(undisclosedBtnOptions)
+            super.initialize();
+            // Keep the undisclosed button configuration until the initial disclosure is processed.
+            this._disclosureButton.options(undisclosedBtnOptions);
+            this.inactiveButtonOptions = IconButton.mergeOptionsFromTo(disclosedBtnOptions);
+            this
                 .appearance(appearance)
                 .weakUndisclosed(weakUndisclosed)
                 .animatable(animatable)
@@ -7507,13 +8324,13 @@
         /**
          * Get/set the options for the disclosure button in _disclosed_ state. Returns a _copy_ of the
          * current options. Modifying this object has no effect except for the case where components in
-         * `Caption` are accessed and modified (which should be avoided!).
+         * `Caption` or `Tooltip` are accessed and modified (which should be avoided!). For the active
+         * state the copy reflects the current disclosure button.
          */
         get DisclosedButtonOptions() {
-            return {
-                ...this.disclosedBtnOptions,
-                Caption: [...this.disclosedBtnOptions.Caption] // eslint-disable-line jsdoc/require-jsdoc
-            };
+            return this._disclosed
+                ? this._disclosureButton.Options
+                : IconButton.mergeOptionsFromTo(this.inactiveButtonOptions);
         }
         /** @inheritdoc */
         set DisclosedButtonOptions(v) {
@@ -7525,20 +8342,18 @@
          * @returns This instance.
          */
         disclosedButtonOptions(v) {
-            IconButton.mergeOptionsFromTo(v, this.disclosedBtnOptions);
-            this._disclosed && this._disclosureButton.options(this.disclosedBtnOptions);
-            return this;
+            return this.updateDisclosureButtonOptions(v, true);
         }
         /**
          * Get/set the options for the disclosure button in _undisclosed_ state. Returns a _copy_ of the
          * current options. Modifying this object has no effect except for the case where components in
-         * `Caption` are accessed and modified (which should be avoided!).
+         * `Caption` or `Tooltip` are accessed and modified (which should be avoided!). For the active
+         * state the copy reflects the current disclosure button.
          */
         get UndisclosedButtonOptions() {
-            return {
-                ...this.undisclosedBtnOptions,
-                Caption: [...this.undisclosedBtnOptions.Caption] // eslint-disable-line jsdoc/require-jsdoc
-            };
+            return this._disclosed
+                ? IconButton.mergeOptionsFromTo(this.inactiveButtonOptions)
+                : this._disclosureButton.Options;
         }
         /** @inheritdoc */
         set UndisclosedButtonOptions(v) {
@@ -7550,9 +8365,7 @@
          * @returns This instance.
          */
         undisclosedButtonOptions(v) {
-            IconButton.mergeOptionsFromTo(v, this.undisclosedBtnOptions);
-            !this._disclosed && this._disclosureButton.options(this.undisclosedBtnOptions);
-            return this;
+            return this.updateDisclosureButtonOptions(v, false);
         }
         /**
          * Get the container component, that holds the header content (excluding the disclosure button).
@@ -7621,22 +8434,22 @@
                 if (!this.dispatch(new DiscloseEvent(this, disclosed))) {
                     return this;
                 }
+                const wasDisclosed = !!this._disclosed;
                 this._disclosed = disclosed;
+                !disclosed && this._weakUndisclosed && this.hideOpenTooltipsIn(this.contentContainer.DOM);
                 this._initialized && this._animatable && this.supportAnimation();
                 if (this._disclosed) {
                     this
                         .removeClass("undisclosed")
                         .addClass("disclosed");
-                    this._disclosureButton.options(this.disclosedBtnOptions);
-                    this._weakUndisclosed || this.ui.append(this.contentContainer);
                 }
                 else {
                     this
                         .removeClass("disclosed")
                         .addClass("undisclosed");
-                    this._disclosureButton.options(this.undisclosedBtnOptions);
-                    this._weakUndisclosed || this.ui.remove(this.contentContainer);
                 }
+                wasDisclosed !== disclosed && (this.inactiveButtonOptions = this._disclosureButton.swapOptions(this.inactiveButtonOptions));
+                this._weakUndisclosed || this.mountContentContainer(this._disclosed);
             }
             return this;
         }
@@ -7684,11 +8497,7 @@
                     this.animatable(false);
                     this.removeClass("weak");
                 }
-                if (!this.Disclosed) {
-                    this._weakUndisclosed
-                        ? this.ui.append(this.contentContainer)
-                        : this.ui.remove(this.contentContainer);
-                }
+                this.Disclosed || this.mountContentContainer(this._weakUndisclosed);
             }
             return this;
         }
@@ -7807,6 +8616,49 @@
             return this;
         }
         /**
+         * Mount or unmount the internal content container and synchronize its children's tooltips.
+         * @param mount `true`, if the content container is to be mounted, otherwise `false`.
+         */
+        mountContentContainer(mount) {
+            mount
+                ? this.ui.append(this.contentContainer)
+                : this.ui.remove(this.contentContainer);
+            this.syncTooltipAttachments();
+        }
+        /**
+         * Update the button options and dispose of content no longer used by either state.
+         * @param options The new button options.
+         * @param disclosed The state whose options are being updated.
+         * @returns This instance.
+         */
+        updateDisclosureButtonOptions(options, disclosed) {
+            const active = disclosed === !!this._disclosed;
+            const previous = active ? this._disclosureButton.Options : this.inactiveButtonOptions;
+            const next = IconButton.mergeOptionsFromTo(options, { ...previous });
+            if (active) {
+                this._disclosureButton.swapOptions(next);
+            }
+            else {
+                this.inactiveButtonOptions = next;
+            }
+            const other = active ? this.inactiveButtonOptions : this._disclosureButton.Options;
+            this.disposeButtonContent(previous, [next, other]);
+            return this;
+        }
+        /**
+         * Dispose of caption and tooltip components absent from the retained options.
+         * @param previous The old options to release.
+         * @param retained The options whose components are still in use.
+         */
+        disposeButtonContent(previous, retained = []) {
+            const kept = new Set(retained.flatMap(options => [...(options.Caption ?? []), ...(options.Tooltip ?? [])]));
+            for (const phrase of [...(previous.Caption ?? []), ...(previous.Tooltip ?? [])]) {
+                if (typeof phrase !== "string" && !phrase.Disposed && !kept.has(phrase)) {
+                    phrase.dispose();
+                }
+            }
+        }
+        /**
          * Support disclosure/undisclosure animations by setting the needed size.
          */
         supportAnimation() {
@@ -7838,10 +8690,9 @@
         }
         /** @inheritdoc */
         clearOwner() {
-            // Dispose of all components in the two disclosure button options.
-            this._disclosureButton.rephrase();
-            this.disclosedBtnOptions.Caption.forEach(e => typeof e === "string" || e.dispose());
-            this.undisclosedBtnOptions.Caption.forEach(e => typeof e === "string" || e.dispose());
+            this.disposeButtonContent(this._disclosureButton.swapOptions({}));
+            this.disposeButtonContent(this.inactiveButtonOptions);
+            this.inactiveButtonOptions = {};
             // The content container is always cleared due to the `AChildren` mixin, but it is not
             // disposed of if it is not mounted. This is the case if `_weakUndisclosed` is `false` _and_
             // the `DisclosureContainer` instance is undisclosed.
@@ -7894,13 +8745,13 @@
          * @param disclosedBtnOptions The options for the disclosure button (`IconButton`) if the
          * disclosure container is in _disclosed_ state. Default: `{ Caption: ["-"] }`.\
          * __Note:__ When the disclosure container is disposed of it will also dispose of any component
-         * that is found in the array `Caption`! If the components in this array are to be retained, new
-         * empty options must be set first before the disclosure container is disposed of.
+         * that is found in the arrays `Caption` and `Tooltip`! If the components in these arrays are to
+         * be retained, they have to be extracted before.
          * @param undisclosedBtnOptions The options for the disclosure button (`IconButton`) if the
          * disclosure container is in _undisclosed_ state. Default: `{ Caption: ["+"] }`.\
          * __Note:__ When the disclosure container is disposed of it will also dispose of any component
-         * that is found in the array `Caption`! If the components in this array are to be retained, new
-         * empty options must be set first before the disclosure container is disposed of.
+         * that is found in the arrays `Caption` and `Tooltip`! If the components in these arrays are to
+         * be retained, they have to be extracted before.
          * @param disclosed `true`, if the initial state of the disclosure container is 'disclosed',
          * otherwise `false`. Default: `true`.
          * @param weakUndisclosed There are two ways of 'hiding'/'unhiding' the inner content container:
@@ -11470,7 +12321,7 @@
 
     /**
      * The splitter area which is affected by dragging the splitter handle. Dragging the handle sets the
-     * CSS style setting `width`/`height` _only on this area_, not on the opposite area.\
+     * CSS style setting `inlineSize`/`blockSize` _only on this area_, not on the opposite area.\
      * Default: `SplitterRefArea.START`.
      */
     var SplitterActiveArea;
@@ -11623,17 +12474,19 @@
         _end;
         activeArea;
         activeAreaFixed;
-        sizeProp = "width";
-        minSizeProp = "minWidth";
+        sizeProp = "inlineSize";
+        minSizeProp = "minInlineSize";
         clientSizeProp = "clientWidth";
         startMinSize = 0;
         endMinSize = 0;
         activeAreaSize = 0;
-        debouncedSplitterResize = getDebouncedFnc(this.onSplitterResize.bind(this), 16)[0];
+        debouncedSplitterResize;
+        debouncedSplitterCancel;
         resizing = false;
         resizeStart = { X: 0, Y: 0 }; // eslint-disable-line jsdoc/require-jsdoc
         resizeAreaSize = 0;
         resizeObserver;
+        resizeFrame;
         isRTL;
         geometry = { Horizontal: true, Start: new DOMRect(), StartMinSize: 0, StartPercentage: 0, End: new DOMRect(), EndMinSize: 0, EndPercentage: 0 }; // eslint-disable-line jsdoc/require-jsdoc
         listenerOptions = { passive: false, capture: true }; // eslint-disable-line jsdoc/require-jsdoc
@@ -11655,6 +12508,7 @@
          */
         constructor(options = {}, startContent = [], endContent = []) {
             super();
+            [this.debouncedSplitterResize, this.debouncedSplitterCancel] = getDebouncedFnc(this.onSplitterResize.bind(this), 16);
             super
                 .initialize(undefined, startContent, endContent)
                 .on("animationend", (ev) => this.onAnimationEnd(ev))
@@ -11881,15 +12735,15 @@
             if (!this.isVisible()) {
                 return;
             }
-            const activeAreaPercentage = this.activeArea.Style.width.endsWith("%");
+            const activeAreaPercentage = this.activeArea.Style.inlineSize.endsWith("%");
             const handleSize = this._handle.DOM[this.clientSizeProp];
             const oppositeMinSize = this._options.ActiveArea === SplitterActiveArea.START
                 ? this.endMinSize
                 : this.startMinSize;
             let minsize;
-            if (this._options.ActiveArea === SplitterActiveArea.START && this._start.Style.minWidth.endsWith("%") && activeAreaPercentage
-                || this._options.ActiveArea === SplitterActiveArea.END && this._end.Style.minWidth.endsWith("%") && activeAreaPercentage) {
-                const percentage = parseFloat(this.activeArea.Style.width.slice(0, -1));
+            if (this._options.ActiveArea === SplitterActiveArea.START && this._start.Style.minInlineSize.endsWith("%") && activeAreaPercentage
+                || this._options.ActiveArea === SplitterActiveArea.END && this._end.Style.minInlineSize.endsWith("%") && activeAreaPercentage) {
+                const percentage = parseFloat(this.activeArea.Style.inlineSize.slice(0, -1));
                 minsize = 100 / (100 - percentage) * oppositeMinSize + handleSize;
             }
             else {
@@ -11898,7 +12752,7 @@
             }
             this.style({
                 /* eslint-disable jsdoc/require-jsdoc */
-                [this._options.Horizontal ? "minHeight" : "minWidth"]: null,
+                [this._options.Horizontal ? "minBlockSize" : "minInlineSize"]: null,
                 [this.minSizeProp]: minsize + "px"
                 /* eslint-enable */
             });
@@ -11955,21 +12809,25 @@
                     /* eslint-disable jsdoc/require-jsdoc */
                     width: null,
                     height: null,
+                    inlineSize: null,
+                    blockSize: null,
                     minWidth: null,
-                    minHeight: null
+                    minHeight: null,
+                    minInlineSize: null,
+                    minBlockSize: null
                     /* eslint-enable */
                 });
             });
             if (this._options.Horizontal) {
                 this.replaceClass("vertical", "horizontal");
-                this.sizeProp = "width";
-                this.minSizeProp = "minWidth";
+                this.sizeProp = "inlineSize";
+                this.minSizeProp = "minInlineSize";
                 this.clientSizeProp = "clientWidth";
             }
             else {
                 this.replaceClass("horizontal", "vertical");
-                this.sizeProp = "height";
-                this.minSizeProp = "minHeight";
+                this.sizeProp = "blockSize";
+                this.minSizeProp = "minBlockSize";
                 this.clientSizeProp = "clientHeight";
             }
             this._start.style(this.minSizeProp, this._options.StartMinSize);
@@ -12019,9 +12877,7 @@
                 .removeClass("start-collapsing", "start-uncollapsing", "start-collapsed", "start-collapsed0", "end-collapsing", "end-uncollapsing", "end-collapsed", "end-collapsed0");
             // Skip animations, if the splitter only switches between collapsed states.
             if (this._options.Collapsed !== SplitterCollapsedState.NONE && (isStartCollapsed || isEndCollapsed)) {
-                this.addClass(isStartCollapsed
-                    ? "end-collapsed"
-                    : "start-collapsed", isStartCollapsed && this.isCSSRulePropZero(this._options.CollapsedEndSize) ? "end-collapsed0" : null, isEndCollapsed && this.isCSSRulePropZero(this._options.CollapsedStartSize) ? "start-collapsed0" : null);
+                this.applyCollapsedClasses(this._options.Collapsed === SplitterCollapsedState.START);
                 this._initialized && this.emit(new SplitterCollapsedEvent(this, this._options.Collapsed));
             }
             else if (this._options.Collapsed === SplitterCollapsedState.NONE) {
@@ -12048,9 +12904,7 @@
                         : "end-collapsing");
                 }
                 else {
-                    this._options.Collapsed === SplitterCollapsedState.START
-                        ? this.addClass("start-collapsed", this.isCSSRulePropZero(this._options.CollapsedStartSize) ? "start-collapsed0" : null)
-                        : this.addClass("end-collapsed", this.isCSSRulePropZero(this._options.CollapsedEndSize) ? "end-collapsed0" : null);
+                    this.applyCollapsedClasses(this._options.Collapsed === SplitterCollapsedState.START);
                     this._initialized && this.emit(new SplitterCollapsedEvent(this, this._options.Collapsed));
                 }
             }
@@ -12083,10 +12937,31 @@
             }
         }
         /**
+         * Apply the collapsed state and close tooltips before hiding a panel with a size of `0`.
+         * @param start `true`, if the start panel is being collapsed, otherwise `false`.
+         */
+        applyCollapsedClasses(start) {
+            const side = start ? "start" : "end";
+            const size = start ? this._options.CollapsedStartSize : this._options.CollapsedEndSize;
+            this.addClass(`${side}-collapsed`);
+            if (this.isCSSRulePropZero(size)) {
+                const panel = start ? this._start : this._end;
+                this.hideOpenTooltipsIn(panel.DOM);
+                this.addClass(`${side}-collapsed0`);
+            }
+        }
+        /**
          * Set new minimum sizes if the splitter component has been resized.
          */
         onSplitterResize() {
-            requestAnimationFrame(() => {
+            if (this.Disposed || this.resizeFrame !== undefined) {
+                return;
+            }
+            this.resizeFrame = requestAnimationFrame(() => {
+                this.resizeFrame = undefined;
+                if (this.Disposed || !this.isVisible()) {
+                    return;
+                }
                 if (this.mountedOnce) {
                     this.setMinSizes();
                     this.applyRecordedChanges();
@@ -12096,19 +12971,16 @@
                     this.updateGeometry();
                     if (this._options.Collapsed !== SplitterCollapsedState.NONE) {
                         this.ui.remove(this._handle);
-                        this._options.Collapsed === SplitterCollapsedState.START
-                            ? this.addClass("start-collapsed")
-                            : this.addClass("end-collapsed");
+                        this.applyCollapsedClasses(this._options.Collapsed === SplitterCollapsedState.START);
                     }
-                    this.removeClass(this.tmpCSSClass);
                     this.mountedOnce = true;
-                    queueMicrotask(() => {
-                        const index = document.adoptedStyleSheets.indexOf(this.tmpCSSStyleSheet);
-                        index !== -1 && document.adoptedStyleSheets.splice(index, 1);
-                        delete this?.tmpCSSStyleSheet;
-                        delete this?.tmpCSSClass;
+                    try {
                         this.getAreaMinSizes();
-                    });
+                        this.applyRecordedChanges();
+                    }
+                    finally {
+                        this.clearInitialVisibility();
+                    }
                 }
             });
         }
@@ -12216,11 +13088,8 @@
                 return;
             }
             this.removeClass("start-collapsed", "start-collapsed0", "start-collapsing", "start-uncollapsing", "end-collapsed", "end-collapsed0", "end-collapsing", "end-uncollapsing");
-            if (this._options.Collapsed === SplitterCollapsedState.START) {
-                this.addClass("start-collapsed", this.isCSSRulePropZero(this._options.CollapsedStartSize) ? "start-collapsed0" : null);
-            }
-            else if (this._options.Collapsed === SplitterCollapsedState.END) {
-                this.addClass("end-collapsed", this.isCSSRulePropZero(this._options.CollapsedEndSize) ? "end-collapsed0" : null);
+            if (this._options.Collapsed !== SplitterCollapsedState.NONE) {
+                this.applyCollapsedClasses(this._options.Collapsed === SplitterCollapsedState.START);
             }
             this.updateGeometry();
             this.emit(new SplitterCollapsedEvent(this, this._options.Collapsed));
@@ -12240,6 +13109,21 @@
          */
         isCSSRulePropZero(prop) {
             return (prop ?? "").trim().replace(/[a-z%]+$/i, "") === "0";
+        }
+        /** Remove the temporary stylesheet and class used to hide the initial layout. */
+        clearInitialVisibility() {
+            const sheet = this.tmpCSSStyleSheet;
+            if (sheet) {
+                const index = document.adoptedStyleSheets.indexOf(sheet);
+                if (index !== -1) {
+                    document.adoptedStyleSheets.splice(index, 1);
+                }
+                this.tmpCSSStyleSheet = undefined;
+            }
+            if (this.tmpCSSClass !== undefined) {
+                this.removeClass(this.tmpCSSClass);
+                this.tmpCSSClass = undefined;
+            }
         }
         /**
          * Build UI of the component.
@@ -12284,6 +13168,16 @@
             }));
             this.resizeObserver.observe(this.ui.DOM);
             return this;
+        }
+        /** @inheritdoc */
+        dispose() {
+            this.resizeObserver.disconnect();
+            this.debouncedSplitterCancel();
+            this.resizeFrame !== undefined && cancelAnimationFrame(this.resizeFrame);
+            this.resizeFrame = undefined;
+            this.recordedChanges.length = 0;
+            this.clearInitialVisibility();
+            super.dispose();
         }
     }
     /**
@@ -12396,7 +13290,6 @@
                 ForwardBtnOptions: this.btnForward.Options,
                 PageForwardBtnOptions: this.btnPageForward.Options,
                 LastBtnOptions: this.btnLast.Options,
-                // Continuous: { ...this.options.Continuous } // eslint-disable-line jsdoc/require-jsdoc
                 /* eslint-enable */
             };
         }
@@ -12542,7 +13435,6 @@
          * Called internally by all functions that change the index in the steppable object.
          * @see {@link Stepper.index()}
          */
-        /* eslint-disable-next-line jsdoc/require-jsdoc */
         internalSetIndex(index) {
             const count = this.steppable.Count;
             const oldIndex = this.steppable.Index;
@@ -12648,7 +13540,11 @@
             [
                 "first", "page-backward", "backward",
                 "forward", "page-forward", "last"
-            ].forEach((prop, i) => this.btns[i].addClass("stepper-button", prop, IconButton.DefaultCSSClassName));
+            ].forEach((prop, i) => {
+                this.btns[i]
+                    .addClass("stepper-button", prop, IconButton.DefaultCSSClassName);
+                // .tooltipPosition(TooltipPosition.BOTTOM_CENTER);
+            });
             return this;
         }
         /**
@@ -12677,31 +13573,32 @@
             const cssHideAtEnd = this._options.HideButtons && isAtEnd ? "hidden" : "";
             for (const btn of this.btns) {
                 btn.removeClass("hidden");
+                btn.TooltipContainer?.remove();
             }
             this.btnFirst
                 .disabled(isAtBegin)
                 .addClass(cssHideAtBegin)
-                .title(isAtBegin ? "" : this._options.FirstBtnOptions.Title || null);
+                .options(this._options.FirstBtnOptions);
             this.btnPageBackward
                 .disabled(isAtBegin)
                 .addClass(cssHideAtBegin)
-                .title(isAtBegin ? "" : this._options.PageBackwardBtnOptions.Title || null);
+                .options(this._options.PageBackwardBtnOptions);
             this.btnBackward
                 .disabled(isAtBegin)
                 .addClass(cssHideAtBegin)
-                .title(isAtBegin ? "" : this._options.BackwardBtnOptions.Title || null);
+                .options(this._options.BackwardBtnOptions);
             this.btnForward
                 .disabled(isAtEnd)
                 .addClass(cssHideAtEnd)
-                .title(isAtEnd ? "" : this._options.ForwardBtnOptions.Title || null);
+                .options(this._options.ForwardBtnOptions);
             this.btnPageForward
                 .disabled(isAtEnd)
                 .addClass(cssHideAtEnd)
-                .title(isAtEnd ? "" : this._options.PageForwardBtnOptions.Title || null);
+                .options(this._options.PageForwardBtnOptions);
             this.btnLast
                 .disabled(isAtEnd)
                 .addClass(cssHideAtEnd)
-                .title(isAtEnd ? "" : this._options.LastBtnOptions.Title || null);
+                .options(this._options.LastBtnOptions);
         }
         /** Remove all current button event listeners. */
         uninstallButtonEventListeners() {
@@ -13004,6 +13901,7 @@
         return src.trim();
     }
 
+    const COPY_CODE_TOOLTIP = "Copy code to clipboard";
     /**
      * Container for an example.
      */
@@ -13025,20 +13923,6 @@
             });
         }
         // #region
-        /** @inheritdoc */
-        onBeforeUnmount() {
-            this.#scrollOffset = this.ui.ScrollOffset;
-            super.onBeforeUnmount();
-        }
-        /** @inheritdoc */
-        onDidMount(parent) {
-            super.onDidMount(parent); /*!!*/
-            this.ui.scroll({
-                left: this.#scrollOffset.X,
-                top: this.#scrollOffset.Y,
-                behavior: "instant",
-            });
-        }
         /** @inheritdoc */
         buildUI(title) {
             const content = new Div().addClass("example-content");
@@ -13144,7 +14028,6 @@
             //     .addClass("regular", "button-copy-code")
             const copyBtn = new IconButton({ IconStart: "content_copy", Caption: ["Copy"] })
                 .addClass("icon-button", "regular", "button-copy-code")
-                .title("Copy code to clipboard")
                 .on("click", () => {
                 const code = codeBlock.textContent ?? "";
                 navigator.clipboard.writeText(code)
@@ -13166,6 +14049,11 @@
             });
             this.#copyCodeButtons.push(copyBtn);
             codeBlock.parentElement?.insertBefore(copyBtn.DOM, codeBlock);
+            // Native insertion bypasses the mount hook. Set the tooltip now if the example is mounted.
+            // The button is mounted with `insertBefore` and the `DOM` property. This native insertion
+            // bypasses the standard mount/unmount hooks and that which leaves the tooltip invisible.
+            // Setting the tooltip after mounting the button fixes this.
+            copyBtn.DOM.isConnected && copyBtn.tooltip(COPY_CODE_TOOLTIP);
         }
         /** @inheritdoc */
         clearOwner() {
@@ -13176,13 +14064,37 @@
             this.#copyCodeButtons = [];
             super.clearOwner();
         }
+        /** @inheritdoc */
+        onBeforeUnmount() {
+            this.#scrollOffset = this.ui.ScrollOffset;
+            super.onBeforeUnmount();
+        }
+        /** @inheritdoc */
+        onDidUnmount() {
+            super.onDidUnmount();
+            for (const button of this.#copyCodeButtons) {
+                button.Tooltip = undefined;
+            }
+        }
+        /** @inheritdoc */
+        onDidMount(parent) {
+            super.onDidMount(parent); /*!!*/
+            this.ui.scroll({
+                left: this.#scrollOffset.X,
+                top: this.#scrollOffset.Y,
+                behavior: "instant",
+            });
+            for (const button of this.#copyCodeButtons) {
+                button.tooltip(COPY_CODE_TOOLTIP);
+            }
+        }
         static {
             /** Mixin the IChildren implementation (which targets `this.ui.Content`). */
             mixin(false, this, AChildren);
         }
     }
 
-    const intro$1c = `
+    const intro$1d = `
 \`BusyOverlay\` is a component for displaying an overlay that indicates a
 'busy-with-no-defined-end' state. The overlay covers the complete viewport and prevents any user
 interaction with the UI below it. It is typically used during long-running operations where user
@@ -13198,7 +14110,7 @@ The component offers additional features:
 - Support for nested calls to \`busy()\`/\`idle()\`. This makes it very easy to use the overlay in
   scenarios where multiple (asynchronous) operations may overlap.
 `;
-    const example$17 = `
+    const example$18 = `
 ### Basic usage
 
 \`\`\`
@@ -13353,8 +14265,8 @@ longRunning3();
             const btnBusy3 = new Button("Show")
                 .addClass("regular")
                 .on("click", async () => await show(false, 3500, 500));
-            this.append(this.markdown(intro$1c), this.markdown("### Examples"), this.properties(btnBusy1, new Span("\u2003Show for 3 seconds").style({ "display": "inline-block", "height": "2rem" }), new Br(), btnBusy2, new Span("\u2003Show for max. 3 seconds (cancelable with 'Esc')").style({ "display": "inline-block", "height": "2rem" }), new Br(), btnBusy3, new Span("\u2003Show for 3 seconds after a delay of 500 ms") //.style({ "display": "inline-block", "height": "2rem" }), new Br()
-            ), this.markdown(example$17), this.markdown(example2));
+            this.append(this.markdown(intro$1d), this.markdown("### Examples"), this.properties(btnBusy1, new Span("\u2003Show for 3 seconds").style({ display: "inline-block", blockSize: "2rem" }), new Br(), btnBusy2, new Span("\u2003Show for max. 3 seconds (cancelable with 'Esc')").style({ display: "inline-block", blockSize: "2rem" }), new Br(), btnBusy3, new Span("\u2003Show for 3 seconds after a delay of 500 ms") //.style({ display: "inline-block", blockSize: "2rem" }), new Br()
+            ), this.markdown(example$18), this.markdown(example2));
         }
     }
 
@@ -13411,98 +14323,116 @@ longRunning3();
         GroupRole["Group"] = "group";
     })(GroupRole || (GroupRole = {}));
     /**
-     * An orientation mixin that chooses the ARIA orientation variant or the normal orientation
-     * according to the button group's role.
-     */
-    class ButtonGroupOrientationAttr extends OrientationAttr {
-        /** @inheritdoc */
-        orientation(v) {
-            const vertical = v === Orientation.VERTICAL || v === Orientation.ARIA_VERTICAL;
-            return super.orientation(v === Orientation.NONE
-                ? Orientation.NONE
-                : this.DOM.getAttribute("role") === GroupRole.Toolbar
-                    ? vertical
-                        ? Orientation.ARIA_VERTICAL
-                        : Orientation.ARIA_HORIZONTAL
-                    : vertical
-                        ? Orientation.VERTICAL
-                        : Orientation.HORIZONTAL);
-        }
-    }
-    /**
-     * A container for a group of buttons. Buttons added to this group will have their `Pressed` state
-     * automatically enabled. A common use case is the implementation of toolbars or option groups.
+     * A container for a group of buttons. A common use case for this component is the implementation of
+     * toolbars or option groups.
      *
      * Features and usage notes:
      *
-     * - The group allows to enforce specific selection modes, such as single selection or multiple
-     *   selection, depending on the configured `SelectionMode` property.
+     * - Buttons added to this group that have a `Pressed` state which is unequal to `undefined` will
+     *   form a 'managed group'. The behavior of these buttons is defined by the group's selection mode
+     *   and is managed automatically by the component. Buttons that do not have a `Pressed` state can
+     *   exist alongside managed buttons but they won't be affected by the group's selection mode and
+     *   they also never contribute to the `Values` property. Except for being part of the
+     *   role-dependent keyboard navigation they behave like regular buttons.
+     *
+     * - The `Pressed` state of each button can be changed to `undefined` or `true`/`false` at any time.
+     *   The group will automatically update its internal state to reflect these changes.
+     *
+     * - The `tabindex` property of each button will be managed automatically based on the group's mode
+     *   (either `GroupRole.Toolbar` or `GroupRole.Group`). The property isn't restored to its original
+     *   value when removing buttons from the group! So it is quite possible that a button removed from
+     *   the group has a `tabindex` of `-1` or not the index it had before being added to the group.
+     *
+     * - The group allows supports enforcing specific selection modes, such as single selection or
+     *   multiple selection, depending on the configured `SelectionMode` property.
+     *
      * - Changes made through `values()` and `selectionMode()` are checked and corrected with regard to
      *   the configured `SelectionMode` property, if necessary, to maintain a correct selection state.
+     *
      * - Disabled child button components do not interfere with the selection state of the group, they
      *   are handled the same way as non-disabled buttons.
+     *
      * - The correct behavior of the group is not guaranteed if it contains buttons with the same value.
-     *   Using distinct values for each button must be ensured by the developer.
+     *   Using distinct values for each button must be ensured by the developer!
+     *
      * - `GroupRole.Toolbar` (the default) provides one tab stop on an enabled button. Arrow keys move
-     *   the focus without changing the current selection: Left/Right for a horizontally aligned group,
-     *   Up/Down for a vertically aligned group, wrapping at either end and skipping disabled buttons
-     *   and buttons hidden by `hidden` or CSS `display: none`. Enter and Space toggle the focused
-     *   button. The last focused button remains the tab stop; initially this is the first enabled
-     *   button.
-     * - `GroupRole.Group` disables local keyboard navigation and leaves tab indices unmanaged. Without
-     *   a parent focus manager, buttons retain their natural tab order. Switching from Toolbar to Group
-     *   restores the tab indices saved before local navigation was enabled.
+     *   the focus without changing the current selection:
+     *
+     *   - Left/Right moves the focus in a horizontally aligned group,
+     *   - Up/Down in a vertically aligned group.
+     *
+     *   Both Left/Right and Up/Down wrap at either end and skip disabled buttons and buttons hidden by
+     *   `hidden` or CSS `display: none`. The last focused button remains the tab stop in
+     *   `GroupRole.Toolbar` mode; initially this is the first enabled button.
+     *
+     * - `GroupRole.Group` disables local keyboard navigation and leaves tab stops unmanaged. Without a
+     *   parent focus manager, buttons retain their natural tab order.
+     *
+     * - Switching from `GroupRole.Group` to `GroupRole.Toolbar` tries to restore the last focused
+     *   button as the tab stop, if possible.
+     *
      * - Both `GroupRole.Toolbar` and `GroupRole.Group` should have an accessible name supplied by the
      *   application via `aria-label` or `aria-labelledby`. Toolbar orientation is reflected in
      *   `aria-orientation`.
-     * - Both emitted events are only triggered by user interactions and not by programmatic changes to
-     *   any of the child buttons or the group itself.
+     *
      * - All `pressed` events triggered by the child buttons are propagated to the button group so that
-     *   listeners on the group instead of the child buttons can respond to them.
+     *   listeners can listen on the group directly rather than on the individual buttons.
+     *
+     * - Both emitted events (`pressed` and `value`) are only triggered by user interactions and not by
+     *   programmatic changes to any of the child buttons or the group itself.
+     *
      * - `pressed` is dispatched before the button changes state; its details contain the intended
      *   state and `preventDefault()` cancels the change. `values()` and `selectionMode()` normalize
      *   synchronously, while direct `Pressed` assignments and child list changes are normalized by a
      *   `MutationObserver`. Synchronous event handlers may therefore observe an intermediate selection.
+     *
      * - `value` is emitted in a microtask after a user interaction and selection normalization.
      *   Interactions within the same batch are reported as one final change. Programmatic changes alone
      *   do not emit it, but changes made before a pending user interaction is processed may affect its
      *   payload or suppress the event. Use `Values` to read the normalized result of user interactions.
      */
     class ButtonGroup extends Div {
-        #groupRole = GroupRole.Toolbar;
-        #originalGroupTabIndex;
-        #selectionMode = SelectionMode.MULTIPLE;
-        #selectionObserver;
+        #groupRole;
+        #selectionMode;
+        #mutationObserver;
         #onPressedFnc = this.#onPressed.bind(this);
         #onKeyDownFnc = this.#onKeyDown.bind(this);
         #onFocusInFnc = this.#onFocusIn.bind(this);
-        #tabStop;
-        #originalTabIndexes = new Map();
         #pendingUserChanges = []; // eslint-disable-line jsdoc/require-jsdoc
+        #lastTabStop;
         /**
          * Create ButtonGroup component.
          * @param buttons The buttons to be added to the button group.
          * @param selectionMode The selection behavior of the button group, determining how buttons can
-         * be/must be pressed.
-         * @param orientation The orientation of the button group.
-         * @param groupRole The semantic role and keyboard behavior. Defaults to Toolbar.
+         * be/must be pressed. Default: `SelectionMode.SINGLE_REQUIRED`.
+         * @param orientation The orientation of the button group. Default: `Orientation.HORIZONTAL`.
+         * @param groupRole The semantic role and keyboard behavior. Default: `GroupRole.Toolbar`.
          */
-        constructor(buttons, selectionMode = SelectionMode.MULTIPLE, orientation = Orientation.HORIZONTAL, groupRole = GroupRole.Toolbar) {
+        constructor(buttons, selectionMode = SelectionMode.SINGLE_REQUIRED, orientation = Orientation.HORIZONTAL, groupRole = GroupRole.Toolbar) {
             super();
-            this.#startMutationObserver();
             this.DOM.addEventListener("pressed", this.#onPressedFnc);
             this.DOM.addEventListener("keydown", this.#onKeyDownFnc);
             this.DOM.addEventListener("focusin", this.#onFocusInFnc);
-            for (const button of buttons) {
-                button.Pressed === undefined && (button.Pressed = false);
-            }
             this
                 .orientation(orientation)
-                .groupRole(groupRole)
                 .append(...buttons)
-                .selectionMode(selectionMode);
+                .groupRole(groupRole)
+                .selectionMode(selectionMode)
+                .#setTabStops();
+            this.#startMutationObserver();
         }
-        /** Get/set the semantic role and keyboard navigation behavior. */
+        /**
+         * Get all managed buttons. Managed buttons are those that have a `Pressed` state which is not
+         * `undefined` so they can be selected or deselected.
+         */
+        get SelectableButtons() {
+            return this.Children.filter(button => this.DOM.contains(button.DOM) && button.Pressed !== undefined);
+        }
+        /**
+         * Get/set the semantic role. The role also determines the keyboard navigation behavior.
+         * `GroupRole.Toolbar` manages focus locally in the form of a 'roving tab index';
+         * `GroupRole.Group` leaves focus management to the application.
+         */
         get GroupRole() {
             return this.#groupRole;
         }
@@ -13511,31 +14441,36 @@ longRunning3();
             this.groupRole(v);
         }
         /**
-         * Set the semantic role and keyboard navigation behavior.
-         * @param v `GroupRole.Toolbar` manages focus locally; `GroupRole.Group` leaves focus management
-         * to the application.
+         * Set the semantic role. The role also determines the keyboard navigation behavior.
+         * @param v `GroupRole.Toolbar` manages focus locally in form of a 'roving tab index';
+         * `GroupRole.Group` leaves focus management to the application.
          * @returns This instance.
          */
         groupRole(v) {
-            if (this.#groupRole === GroupRole.Toolbar && v === GroupRole.Group) {
-                this.#restoreTabStops();
-            }
             this.#groupRole = v;
             this.role(v);
+            /**
+             * Re-apply the current orientation to ensure the correct type (ARIA based or not) and
+             * update the tab stops accordingly.
+             */
             this.orientation(this.Orientation);
-            if (v === GroupRole.Toolbar) {
-                this.#syncTabStops();
-            }
+            this.#setTabStops();
             return this;
         }
         /**
-         * Get/set the values of all 'selected' buttons in the group. When setting `Values`, the
-         * `Pressed` state of a button in the group is set to `true` only if the given array `v`
-         * contains the button's value. The resulting selection is adjusted to the current group
-         * selection style.
+         * Get/set the values of all buttons in the group. This will set the `Pressed` state of a button
+         * in the group to `true` only if the given array `v` contains the button's value. The resulting
+         * selection is adjusted to the current group selection style:
+         * - Moving from multiple-selection to single-selection will keep only the first of the
+         *   previously pressed buttons. If none were pressed, the first button is selected.
+         * - Setting multiple values in single-selection modes sets only the first matching button to
+         *   `Pressed`.
+         * - Setting an empty array will clear all selections except in required selection modes. In the
+         *   latter case, the first of the previously pressed buttons is kept selected or the first
+         *   button in the group is selected if none were previously pressed.
          */
         get Values() {
-            return this.Children
+            return this.SelectableButtons
                 .filter(button => button.Pressed)
                 .map(button => button.Value);
         }
@@ -13545,19 +14480,25 @@ longRunning3();
         }
         /**
          * Set the values of all buttons in the group. This will set the `Pressed` state of a button in
-         * the group to `true` only if the given array `v` contains the button's value. Single-selection
-         * modes keep the first matching button. If no value matches, the required modes keep the first
-         * previously pressed button, or select the first button if none was pressed.
+         * the group to `true` only if the given array `v` contains the button's value. The resulting
+         * selection is adjusted to the current group selection style:
+         * - Moving from multiple-selection to single-selection will keep only the first of the
+         *   previously pressed buttons. If none were pressed, the first button is selected.
+         * - Setting multiple values in single-selection modes sets only the first matching button to
+         *   `Pressed`.
+         * - Setting an empty array will clear all selections except in required selection modes. In the
+         *   latter case, the first of the previously pressed buttons is kept selected or the first
+         *   button in the group is selected if none were previously pressed.
          * @param v The array of values to be set for the buttons in the group.
          * @returns This instance.
          */
         values(v) {
-            const buttons = this.Children;
-            const previouslyPressed = buttons.find(button => button.Pressed === true);
-            for (const button of buttons) {
+            const selectable = this.SelectableButtons;
+            const previouslyPressed = selectable.find(button => button.Pressed === true);
+            for (const button of selectable) {
                 button.Pressed = v.includes(button.Value);
             }
-            this.#normalizeSelection(buttons.some(button => button.Pressed === true) ? undefined : previouslyPressed);
+            this.#normalizeSelection(selectable.some(button => button.Pressed === true) ? undefined : previouslyPressed);
             return this;
         }
         /**
@@ -13571,8 +14512,8 @@ longRunning3();
             this.selectionMode(v);
         }
         /**
-         * Set the selection mode and normalize the current selection, even if the style is unchanged.
-         * @param v The new selection mode to be set for the button group.
+         * Set the selection mode of the button group.
+         * @param v The new selection mode.
          * @returns This instance.
          */
         selectionMode(v) {
@@ -13596,34 +14537,37 @@ longRunning3();
             return this;
         }
         /**
-         * Enable toggle behavior and enforce the current selection rules.
-         * @param preferred The changed button, which takes precedence when pressed in a
-         * single-selection mode, or is restored if unpressing it would leave a required group without a
-         * selection.
+         * Normalize the selected button by applying the current selection rules.
+         * @param preferred The button, which takes precedence when pressed in a single-selection mode,
+         * or is restored if unpressing it would leave a required group without a selection.
          */
         #normalizeSelection(preferred) {
             try {
-                const buttons = this.Children;
-                for (const button of buttons) {
-                    button.Pressed === undefined && (button.Pressed = false);
+                const selectable = this.SelectableButtons;
+                const isSingleMode = this.#selectionMode === SelectionMode.SINGLE || this.#selectionMode === SelectionMode.SINGLE_REQUIRED;
+                if (preferred && !selectable.includes(preferred)) {
+                    preferred = undefined;
                 }
-                const single = this.#selectionMode === SelectionMode.SINGLE || this.#selectionMode === SelectionMode.SINGLE_REQUIRED;
-                const required = this.#selectionMode === SelectionMode.SINGLE_REQUIRED || this.#selectionMode === SelectionMode.MULTIPLE_REQUIRED;
-                const selected = preferred?.Pressed === true ? preferred : buttons.find(button => button.Pressed === true);
-                if (single && selected) {
-                    for (const button of buttons) {
+                // The selected button is either the preferred one (if pressed) or the first pressed in the
+                // current array of selectable buttons.
+                const selected = preferred?.Pressed === true ? preferred : selectable.find(button => button.Pressed === true);
+                if (isSingleMode && selected) {
+                    for (const button of selectable) {
+                        // Unpress all except the preferred/first pressed.
                         button !== selected && button.Pressed === true && (button.Pressed = false);
                     }
                 }
+                const required = this.#selectionMode === SelectionMode.SINGLE_REQUIRED || this.#selectionMode === SelectionMode.MULTIPLE_REQUIRED;
+                // A selection is required but there is no button selected => use preferred or first button.
                 if (required && !selected) {
-                    const fallback = preferred ?? buttons[0];
+                    const fallback = preferred ?? selectable[0];
                     fallback && (fallback.Pressed = true);
                 }
             }
             finally {
-                this.#syncTabStops();
-                // Discard mutations produced by this normalization to avoid observer feedback loops.
-                this.#selectionObserver.takeRecords();
+                this.#setTabStops();
+                // Discard mutations to avoid observer feedback loops.
+                this.#mutationObserver?.takeRecords();
             }
         }
         /**
@@ -13631,8 +14575,8 @@ longRunning3();
          * from/to the group.
          */
         #startMutationObserver() {
-            this.#selectionObserver = new MutationObserver(records => {
-                const buttons = this.Children;
+            this.#mutationObserver = new MutationObserver(records => {
+                const buttons = this.SelectableButtons;
                 const changed = records.findLast(record => record.attributeName === "aria-pressed"
                     && record.oldValue !== "true"
                     && buttons.some(button => button.DOM === record.target && button.Pressed === true))
@@ -13640,7 +14584,7 @@ longRunning3();
                         && buttons.some(button => button.DOM === record.target));
                 this.#normalizeSelection(buttons.find(button => button.DOM === changed?.target));
             });
-            this.#selectionObserver.observe(this.DOM, {
+            this.#mutationObserver.observe(this.DOM, {
                 /* eslint-disable jsdoc/require-jsdoc */
                 childList: true,
                 subtree: true,
@@ -13652,149 +14596,91 @@ longRunning3();
         }
         /**
          * Get the buttons currently available for keyboard navigation.
-         * @returns Enabled buttons without the HTML hidden attribute or computed `display: none`.
+         * @returns Focusable buttons.
          */
         #navigableButtons() {
             return this.Children.filter(button => !button.Disabled
                 && !button.ParentDisabled
                 && !button.DOM.matches(":disabled")
                 && !button.DOM.hidden
-                && button.DOM.ownerDocument.defaultView?.getComputedStyle(button.DOM).display !== "none");
+                && button.DOM.ownerDocument.defaultView?.getComputedStyle(button.DOM).visibility !== "hidden"
+                && button.DOM.ownerDocument.defaultView?.getComputedStyle(button.DOM).display !== "none"
+                && this.DOM.contains(button.DOM));
         }
         /**
-         * Maintain one child tab stop and restore the original tabindex of removed buttons.
-         * @param preferred The button that has just received focus, if any.
+         * Set the tab stops for the buttons within the group based on the group role and the last
+         * stored tab stop.
+         * @returns This instance.
          */
-        #syncTabStops(preferred) {
-            if (this.#groupRole !== GroupRole.Toolbar) {
-                return;
-            }
-            const buttons = this.Children;
-            for (const [button, original] of this.#originalTabIndexes) {
-                if (!buttons.includes(button)) {
-                    if (!button.Disposed) {
-                        if (button.Parent instanceof ButtonGroup && button.Parent.GroupRole === GroupRole.Toolbar) {
-                            // Preserve the original value when a button is moved between groups.
-                            button.Parent.#originalTabIndexes.set(button, original);
-                        }
-                        else {
-                            button.attrib("tabindex", original);
-                        }
-                    }
-                    this.#originalTabIndexes.delete(button);
-                }
-            }
+        #setTabStops() {
             const navigable = this.#navigableButtons();
-            const focused = navigable.find(button => button.DOM.contains(this.DOM.ownerDocument.activeElement));
-            this.#tabStop = preferred && navigable.includes(preferred)
-                ? preferred
-                : focused ?? (this.#tabStop && navigable.includes(this.#tabStop)
-                    ? this.#tabStop
-                    : navigable[0]);
-            if (this.#originalGroupTabIndex === undefined) {
-                this.#originalGroupTabIndex = this.DOM.getAttribute("tabindex");
+            if (this.#lastTabStop && !navigable.includes(this.#lastTabStop)) {
+                this.#lastTabStop = undefined;
             }
-            this.tabbable(false);
-            for (const button of buttons) {
-                if (!this.#originalTabIndexes.has(button)) {
-                    this.#originalTabIndexes.set(button, button.DOM.getAttribute("tabindex"));
+            if (this.#groupRole === GroupRole.Toolbar) {
+                for (const button of navigable) {
+                    button.Tabbable && button.tabbable(false);
                 }
-                button.tabbable(button === this.#tabStop);
+                this.#lastTabStop === undefined && (this.#lastTabStop = navigable[0]);
+                this.#lastTabStop?.tabbable(true);
             }
-        }
-        /** Restore the tab indices managed by the toolbar without changing focus or selection. */
-        #restoreTabStops() {
-            for (const [button, original] of this.#originalTabIndexes) {
-                if (!button.Disposed) {
-                    if (button.Parent instanceof ButtonGroup && button.Parent !== this
-                        && button.Parent.GroupRole === GroupRole.Toolbar) {
-                        button.Parent.#originalTabIndexes.set(button, original);
-                    }
-                    else {
-                        button.attrib("tabindex", original);
-                    }
+            else {
+                for (const button of navigable) {
+                    !button.Tabbable && button.tabbable(true);
                 }
             }
-            this.#originalTabIndexes.clear();
-            this.#tabStop = undefined;
-            if (this.#originalGroupTabIndex !== undefined) {
-                this.attrib("tabindex", this.#originalGroupTabIndex);
-                this.#originalGroupTabIndex = undefined;
-            }
+            return this;
         }
         /**
-         * Remember focus changes caused by keyboard navigation, pointer input or code.
+         * Remember the most recently focused button.
          * @param ev The focus event bubbling from a child button.
          */
         #onFocusIn(ev) {
-            if (this.#groupRole !== GroupRole.Toolbar) {
-                return;
-            }
             if (ev.target instanceof Node) {
                 const target = ev.target;
                 const button = this.Children.find(child => child.DOM.contains(target));
-                button && this.#syncTabStops(button);
+                if (button) {
+                    this.#lastTabStop = button;
+                    this.#setTabStops();
+                }
             }
         }
         /**
-         * Move focus along the group's orientation without changing the selection.
+         * Move focus along the group's orientation (without changing the selection).
          * @param ev The keyboard event bubbling from a child button.
          */
         #onKeyDown(ev) {
-            if (this.#groupRole !== GroupRole.Toolbar || ev.defaultPrevented || ev.altKey || ev.ctrlKey || ev.metaKey || ev.shiftKey || !(ev.target instanceof Node)) {
-                return;
+            if (this.#groupRole === GroupRole.Toolbar && ev.target instanceof Node) {
+                const buttons = this.#navigableButtons();
+                arrowKeyFocusCycle(ev, this, buttons.findIndex(button => button.DOM.contains(ev.target)), buttons);
             }
-            if (this.Orientation === Orientation.NONE) {
-                return;
-            }
-            const horizontal = this.Orientation === Orientation.HORIZONTAL || this.Orientation === Orientation.ARIA_HORIZONTAL;
-            let step = ev.key === (horizontal ? "ArrowRight" : "ArrowDown")
-                ? 1
-                : ev.key === (horizontal ? "ArrowLeft" : "ArrowUp")
-                    ? -1
-                    : 0;
-            if (!step) {
-                return;
-            }
-            if (horizontal && this.DOM.ownerDocument.defaultView?.getComputedStyle(this.DOM).direction === "rtl") {
-                step = -step;
-            }
-            this.#syncTabStops();
-            const buttons = this.#navigableButtons();
-            const target = ev.target;
-            const index = buttons.findIndex(button => button.DOM.contains(target));
-            if (index < 0) {
-                return;
-            }
-            ev.preventDefault();
-            const next = buttons[(index + step + buttons.length) % buttons.length];
-            this.#syncTabStops(next);
-            next.focus();
         }
         /**
-         * Handle the pressed event for a button within the group. This code ensures, that at least one
-         * required button remains pressed, if the selection mode demands it.
+         * Handle the pressed event for a button within the group. This code ensures that at least one
+         * button remains pressed, if the selection mode is `SINGLE_REQUIRED` or `MULTIPLE_REQUIRED`.
          * @param ev The pressed event triggered by a button within the group.
          */
         #onPressed(ev) {
-            const button = this.Children.find(child => child.DOM === ev.target);
+            const selectable = this.SelectableButtons;
+            const button = selectable.find(child => child.DOM === ev.target);
             if (!button) {
+                return;
+            }
+            if (ev.defaultPrevented) {
                 return;
             }
             const required = this.#selectionMode === SelectionMode.SINGLE_REQUIRED || this.#selectionMode === SelectionMode.MULTIPLE_REQUIRED;
             if (button
                 && required
                 && ev.$.Pressed === false
-                && !this.Children.some(child => child !== button && child.Pressed === true)) {
+                && !selectable.some(child => child !== button && child.Pressed === true)) {
                 ev.preventDefault();
-            }
-            if (ev.defaultPrevented) {
                 return;
             }
-            const before = this.Children.filter(child => child.Pressed === true);
-            const scheduled = this.#pendingUserChanges.length > 0;
+            const before = selectable.filter(child => child.Pressed === true);
+            const awaitingEvents = this.#pendingUserChanges.length > 0;
             this.#pendingUserChanges.push({ Button: button, Event: ev }); // eslint-disable-line jsdoc/require-jsdoc
-            if (!scheduled) {
+            if (!awaitingEvents) {
                 queueMicrotask(() => {
                     const changes = this.#pendingUserChanges;
                     this.#pendingUserChanges = [];
@@ -13802,7 +14688,12 @@ longRunning3();
                         return;
                     }
                     const buttons = this.Children;
-                    // Dispatch has finished: later handlers may also have cancelled the event.
+                    /**
+                     * Dispatching events has finished, now find the last entry
+                     * - with an event that was not prevented and
+                     * - a button that is still part of the group's children and
+                     * - a button whose pressed state matches the event's announced pressed state.
+                     */
                     const changed = changes.findLast(change => !change.Event.defaultPrevented
                         && buttons.includes(change.Button)
                         && change.Button.Pressed === change.Event.$.Pressed);
@@ -13810,7 +14701,7 @@ longRunning3();
                         return;
                     }
                     this.#normalizeSelection(changed.Button);
-                    const after = this.Children.filter(child => child.Pressed === true);
+                    const after = this.SelectableButtons.filter(child => child.Pressed === true);
                     if (before.length !== after.length || before.some((child, index) => child !== after[index])) {
                         this.emit(new ButtonGroupValueEvent("value", this, { Value: this.Values })); // eslint-disable-line jsdoc/require-jsdoc
                     }
@@ -13820,23 +14711,21 @@ longRunning3();
         /** @inheritdoc */
         dispose() {
             this.#pendingUserChanges = [];
-            this.#selectionObserver.disconnect();
+            this.#mutationObserver.disconnect();
             this.DOM.removeEventListener("pressed", this.#onPressedFnc);
             this.DOM.removeEventListener("keydown", this.#onKeyDownFnc);
             this.DOM.removeEventListener("focusin", this.#onFocusInFnc);
-            this.#originalTabIndexes.clear();
-            this.#tabStop = undefined;
             super.dispose();
         }
         static {
             /** Mixin additional DOM attributes/properties. */
             mixinDOMProperties(this, (OrientationAttr), 
-            /** Overrides the accessor of the `OrientationAttr` mixin. */
-            ButtonGroupOrientationAttr);
+            /** Overrides the `orientation()` function of the `OrientationAttr` mixin. */
+            AriaOrientationAttr);
         }
     }
 
-    const intro$1b = `
+    const intro$1c = `
 \`ButtonGroup\` is a container for §@dom/Button§s and §@components/IconButton§s components that
 manages the selection state (\`Pressed\`) of its child buttons. It supports single and multiple
 selection, optionally requiring at least one selected button. A common use case for this component
@@ -13852,7 +14741,7 @@ property and the \`values()\` function.
 
 **Class:** \`@vanilla-ts/components/ButtonGroup\`
 `;
-    const example$16 = `
+    const example$17 = `
 ### Code example
 
 \`\`\`
@@ -13883,11 +14772,19 @@ function iconButton(icon: string, label: string, value: string): IconButton {
     return button;
 }
 
+const clipboard = new ButtonGroup([
+    this.#iconButton("content_cut", "Cut", "cut"),
+    this.#iconButton("content_copy", "Copy", "copy"),
+    this.#iconButton("content_paste", "Paste", "paste")
+])
+    .addClass("button-group")
+    .attrib("aria-label", "Clipboard commands");
+
 const alignment = new ButtonGroup([
-    iconButton("format_align_left", "Align left", "left"),
-    iconButton("format_align_center", "Center", "center"),
-    iconButton("format_align_right", "Align right", "right"),
-    iconButton("format_align_justify", "Justify", "justify")
+    iconButton("format_align_left", "Align left", "left").pressed(true),
+    iconButton("format_align_center", "Center", "center").pressed(false),
+    iconButton("format_align_right", "Align right", "right").pressed(false),
+    iconButton("format_align_justify", "Justify", "justify").pressed(false)
 ], SelectionMode.SINGLE_REQUIRED)
     .addClass("button-group")
     .attrib("aria-label", "Text alignment")
@@ -13899,9 +14796,9 @@ const alignment = new ButtonGroup([
     });
 
 const formatting = new ButtonGroup([
-    iconButton("format_bold", "Bold", "bold"),
-    iconButton("format_italic", "Italic", "italic"),
-    iconButton("format_underlined", "Underline", "underline")
+    iconButton("format_bold", "Bold", "bold").pressed(false),
+    iconButton("format_italic", "Italic", "italic").pressed(false),
+    iconButton("format_underlined", "Underline", "underline").pressed(false)
 ], SelectionMode.MULTIPLE)
     .addClass("button-group")
     .attrib("aria-label", "Text formatting")
@@ -13916,6 +14813,8 @@ const formatting = new ButtonGroup([
     });
 
 new VTS_App(document.body).append(
+    new P("Clipboard commands:"),
+    clipboard,
     new P("Text alignment: ", alignmentValue),
     alignment,
     new P("Text formatting: ", formattingValue),
@@ -13932,13 +14831,11 @@ new VTS_App(document.body).append(
 .vts-button-group {
     .icon-button,
     .vts-icon-button {
-        width: 2.5rem;
-        height: auto;
-        aspect-ratio: 1;
-        > .start,
-        > .end {
+        inline-size: 2rem;
+        block-size: auto;
+        > .start {
             font-family: "MaterialIconsRounded";
-            font-size: 1.8rem;
+            font-size: 1.5rem;
         }
     }
 }
@@ -13963,11 +14860,18 @@ new VTS_App(document.body).append(
                 lineHeight: "1.6",
                 textAlign: "left"
             });
+            const clipboard = new ButtonGroup([
+                this.#iconButton("content_cut", "Cut", "cut"),
+                this.#iconButton("content_copy", "Copy", "copy"),
+                this.#iconButton("content_paste", "Paste", "paste")
+            ])
+                .addClass("button-group")
+                .attrib("aria-label", "Clipboard commands");
             const alignment = new ButtonGroup([
-                this.#iconButton("format_align_left", "Align left", "left"),
-                this.#iconButton("format_align_center", "Center", "center"),
-                this.#iconButton("format_align_right", "Align right", "right"),
-                this.#iconButton("format_align_justify", "Justify", "justify")
+                this.#iconButton("format_align_left", "Align left", "left").pressed(true),
+                this.#iconButton("format_align_center", "Center", "center").pressed(false),
+                this.#iconButton("format_align_right", "Align right", "right").pressed(false),
+                this.#iconButton("format_align_justify", "Justify", "justify").pressed(false)
             ], SelectionMode.SINGLE_REQUIRED)
                 .addClass("button-group")
                 .attrib("aria-label", "Text alignment")
@@ -13978,9 +14882,9 @@ new VTS_App(document.body).append(
                 preview.style("textAlign", value);
             });
             const formatting = new ButtonGroup([
-                this.#iconButton("format_bold", "Bold", "bold"),
-                this.#iconButton("format_italic", "Italic", "italic"),
-                this.#iconButton("format_underlined", "Underline", "underline")
+                this.#iconButton("format_bold", "Bold", "bold").pressed(false),
+                this.#iconButton("format_italic", "Italic", "italic").pressed(false),
+                this.#iconButton("format_underlined", "Underline", "underline").pressed(false)
             ], SelectionMode.MULTIPLE)
                 .addClass("button-group")
                 .attrib("aria-label", "Text formatting")
@@ -13993,17 +14897,21 @@ new VTS_App(document.body).append(
                     textDecorationLine: values.includes("underline") ? "underline" : "none"
                 });
             });
-            this.append(this.markdown(intro$1b), this.example([
+            this.append(this.markdown(intro$1c), this.example([
+                new P("Clipboard commands:"),
+                clipboard,
                 new P("Text alignment: ", alignmentValue),
                 alignment,
                 new P("Text formatting: ", formattingValue),
                 formatting,
-                preview
-            ], [alignment, formatting]), this.markdown("### Configuration"), this.properties($.labeledCheckbox("Vertical text alignment group")
+                preview,
+            ], [clipboard, alignment, formatting]), this.markdown("### Configuration"), this.properties($.labeledCheckbox("Vertical clipboard group")
+                .checked(clipboard.Orientation === Orientation.VERTICAL || clipboard.Orientation === Orientation.ARIA_VERTICAL)
+                .on("checked", event => clipboard.orientation(event.$.Checked ? Orientation.VERTICAL : Orientation.HORIZONTAL)), $.labeledCheckbox("Vertical text alignment group")
                 .checked(alignment.Orientation === Orientation.VERTICAL || alignment.Orientation === Orientation.ARIA_VERTICAL)
                 .on("checked", event => alignment.orientation(event.$.Checked ? Orientation.VERTICAL : Orientation.HORIZONTAL)), $.labeledCheckbox("Vertical text formatting group")
                 .checked(formatting.Orientation === Orientation.VERTICAL || formatting.Orientation === Orientation.ARIA_VERTICAL)
-                .on("checked", event => formatting.orientation(event.$.Checked ? Orientation.VERTICAL : Orientation.HORIZONTAL))), this.markdown(example$16), this.markdown(CSS));
+                .on("checked", event => formatting.orientation(event.$.Checked ? Orientation.VERTICAL : Orientation.HORIZONTAL))), this.markdown(example$17), this.markdown(CSS));
         }
         /**
          * Create an icon-only button using the existing showcase icon-font stylesheet.
@@ -14022,7 +14930,7 @@ new VTS_App(document.body).append(
         }
     }
 
-    const intro$1a = `
+    const intro$1b = `
 A container component whose content can be disclosed/undisclosed.
 
 **Class:** \`@vanilla-ts/components/DisclosureContainer\`
@@ -14038,7 +14946,7 @@ The \`DisclosureContainer\` component supports the following features:
 
 All features are configurable at runtime on an already existing instance.
 `;
-    const example$15 = `
+    const example$16 = `
 ### Notes
 - If \`WeakUndisclosed\` is \`true\` the inner content container will keep its content in the DOM
   when it is undisclosed, otherwise the content will be removed from the DOM.
@@ -14088,13 +14996,13 @@ if (someCondition) {
 }
 \`\`\`
 `;
-    const css$1 = `
+    const css$2 = `
 \`\`\`
 /* Custom design CSS */
 .disclosure-container {
     > .header-container > .disclose.icon-button.custom-design {
-        width: 1.4rem;
-        height: 1.4rem;
+        inline-size: 1.4rem;
+        block-size: 1.4rem;
         border-radius: 50%;
         font-family: monospace;
         font-size: 1rem;
@@ -14103,8 +15011,8 @@ if (someCondition) {
         background: hsl(216, 92%, 63%);
         clip-path: none;
         > .phrase {
-            width: 100%;
-            height: 100%;
+            inline-size: 100%;
+            block-size: 100%;
             display: flex;
             align-items: center;
             justify-content: center;
@@ -14155,7 +15063,7 @@ if (someCondition) {
                 "textAlign": "center",
             });
             this
-                .append(this.markdown(intro$1a), this.example([this.#dcContainer, logMessage], [this.#dc]), this.markdown("### Configuration"), this.properties(this.#getConfiguration()), this.markdown(example$15), this.markdown(css$1), this.markdown("If the complete header should be clickable to disclose/undisclose the container, the following code and CSS could be used:"), this.markdown(`
+                .append(this.markdown(intro$1b), this.example([this.#dcContainer, logMessage], [this.#dc]), this.markdown("### Configuration"), this.properties(this.#getConfiguration()), this.markdown(example$16), this.markdown(css$2), this.markdown("If the complete header should be clickable to disclose/undisclose the container, the following code and CSS could be used:"), this.markdown(`
 \`\`\`typescript
 example.Header.on("click", () => {
     example.Disclosed = !example.Disclosed;
@@ -14259,7 +15167,7 @@ example.headerCb(header => header.on("click", () => {
         }
     }
 
-    const intro$19 = `
+    const intro$1a = `
 \`IconButton\` is a component to display buttons with icons and/or text. The
 component itself is a regular \`§@dom/Button§\` component that contains three inner \`§@dom/Span§\`
 components which can be styled individually:
@@ -14293,7 +15201,9 @@ import { ComponentFactory } from "@vanilla-ts/core";
 class MyIconButtonFactory<T> extends ComponentFactory<IconButton> {
     public iconButton(options?: IconButtonOptions, data?: T): IconButton {
         return this.setupComponent(
-            new IconButton(options).addClass("icon-button", "regular"),
+            new IconButton(options)
+                .addClass("icon-button", "regular")
+                .tooltipPosition(TooltipPosition.BOTTOM_CENTER),
             data
         );
     }
@@ -14365,7 +15275,7 @@ new VTS_App(document.body).append(example);
         color: transparent;
         &:not(.empty) {
             /* Make room for icons. */
-            width: 1.2rem;
+            inline-size: 1.2rem;
             aspect-ratio: 1;
         }
     }
@@ -14401,7 +15311,8 @@ new VTS_App(document.body).append(example);
 
 This example is almost identical to the example above which uses background images except for the
 strings for \`IconStart\` and \`IconEnd\` which don't start with a leading hyphen. These spans will
-contain the given strings as text content which will be rendered with an icon font.
+contain the given strings as text content which will be rendered with an icon font. The example also
+uses the built-in §@core/Tooltips§ feature instead of the more simple DOM \`title\` attribute.
 
 \`\`\`
 import { IconButton } from "@vanilla-ts/components";
@@ -14416,30 +15327,30 @@ const example = new Div().append(
         // The text content here and in all occurences below must correspond to/trigger
         // the desired icon glyph. See the documentation of the used icon font for details.
         IconStart: "ios_share",
-        Title: "Share..."
+        Tooltip: ["Share..."]
     }),
     IBF.iconButton({
         IconStart: "settings",
         Caption: ["Settings"],
-        Title: "Open settings dialog"
+        Tooltip: ["Open settings dialog"]
     }),
     IBF.iconButton({
         IconEnd: "print",
         Caption: ["Print"],
-        Title: "Print document"
+        Tooltip: ["Print document"]
     }),
     ibWifi = IBF.iconButton({
         IconStart: "wifi",
         Caption: ["Wifi"],
         IconEnd: "circle",
-        Title: "Turn Wifi on"
+        Tooltip: ["Turn Wifi on"]
     })
         .pressed(false)
         .on("pressed", () => {
             setTimeout(() => {
                 ibWifi
                     .toggleClass("wifi-on")
-                    .title(ibWifi.hasClass("wifi-on") ? "Turn Wifi off" : "Turn Wifi on");
+                    .tooltip(ibWifi.hasClass("wifi-on") ? "Turn Wifi off" : "Turn Wifi on");
             }, 500);
         })
 );
@@ -14477,7 +15388,9 @@ Compared to the example which uses background images the amount of CSS needed he
 `;
     class MyIconButtonFactory extends ComponentFactory {
         iconButton(options, data) {
-            return this.setupComponent(new IconButton(options).addClass("icon-button", "regular"), data);
+            return this.setupComponent(new IconButton(options)
+                .addClass("icon-button", "regular")
+                .tooltipPosition(TooltipPosition.BOTTOM_CENTER), data);
         }
     }
     class IconButtonEx extends BaseExample {
@@ -14495,7 +15408,7 @@ Compared to the example which uses background images the amount of CSS needed he
             let ib2a;
             let ib3a;
             const ibf = new MyIconButtonFactory();
-            this.append(this.markdown(intro$19), this.example([
+            this.append(this.markdown(intro$1a), this.example([
                 new P("IconButtons with background images:"),
                 new Div().addClass("icon-button-container").append(ib0 = ibf.iconButton({
                     IconStart: "-ios_share",
@@ -14526,27 +15439,27 @@ Compared to the example which uses background images the amount of CSS needed he
                 new P("IconButtons with icon font symbols:"),
                 new Div().addClass("icon-button-container").append(ib0a = ibf.iconButton({
                     IconStart: "ios_share",
-                    Title: "Share...",
+                    Tooltip: ["Share..."]
                 }), ib1a = ibf.iconButton({
                     IconStart: "settings",
                     Caption: ["Settings"],
-                    Title: "Open settings dialog",
+                    Tooltip: ["Open settings dialog"]
                 }), ib2a = ibf.iconButton({
                     IconEnd: "print",
                     Caption: ["Print"],
-                    Title: "Print document",
+                    Tooltip: ["Print document"]
                 }), ib3a = ibf.iconButton({
                     IconStart: "wifi",
                     Caption: ["Wifi"],
                     IconEnd: "circle",
-                    Title: "Turn Wifi on"
+                    Tooltip: ["Turn Wifi on"]
                 })
                     .pressed(false)
                     .on("pressed", () => {
                     setTimeout(() => {
                         ib3a
                             .toggleClass("wifi-on")
-                            .title(ib3a.hasClass("wifi-on") ? "Turn Wifi off" : "Turn Wifi on");
+                            .tooltip(ib3a.hasClass("wifi-on") ? "Turn Wifi off" : "Turn Wifi on");
                     }, 500);
                 }))
             ], [ib0, ib1, ib2, ib3, ib0a, ib1a, ib2a, ib3a]), this.markdown("### Orientation"), this.properties($.labeledCheckbox("Vertical")
@@ -14557,7 +15470,7 @@ Compared to the example which uses background images the amount of CSS needed he
         }
     }
 
-    const intro$18 = `
+    const intro$19 = `
 ## Advanced components
 
 The components provided by the \`@vanilla-ts/components\` package are complex elements that address
@@ -14625,7 +15538,7 @@ labeled components.
         buildExample() {
             this
                 .addClass("ex-components-introduction")
-                .append(this.markdown(intro$18));
+                .append(this.markdown(intro$19));
         }
     }
 
@@ -14680,14 +15593,14 @@ labeled components.
         ];
     }
 
-    const intro$17 = `
+    const intro$18 = `
 A component with an §@dom/A§ and a §@dom/Label§ representing a caption for the component. It
 creates a labeled hyperlink to a web page, file, email address or another location identified by a
 URL.
 
 **Class:** \`@vanilla-ts/components/LabeledAnchor\`
 `;
-    const example$14 = `
+    const example$15 = `
 ### Code example
 
 \`\`\`
@@ -14723,9 +15636,9 @@ new VTS_App(document.body).append(anchor1, anchor2);
         buildExample() {
             this.#lAnchor1 = $.labeledAnchor("https://github.com/mn4367/vanilla-ts-dom", "DOM project home", "Vanilla.ts DOM").target("_blank");
             this.#lAnchor2 = $.labeledAnchor("https://github.com/mn4367/vanilla-ts-components", "Components project home").target("_blank");
-            this.append(this.markdown(intro$17), this.example([new Div(this.#lAnchor1, new Br(), this.#lAnchor2)]), this.markdown("### Label position and label alignment"), new Div()
+            this.append(this.markdown(intro$18), this.example([new Div(this.#lAnchor1, new Br(), this.#lAnchor2)]), this.markdown("### Label position and label alignment"), new Div()
                 .addClass("example-properties")
-                .append(...labeledComponentLabelFlags([this.#lAnchor1, this.#lAnchor2], true, "start", "start")), this.markdown(example$14));
+                .append(...labeledComponentLabelFlags([this.#lAnchor1, this.#lAnchor2], true, "start", "start")), this.markdown(example$15));
         }
     }
 
@@ -14870,14 +15783,14 @@ For an advanced usage of component factories see §@core/Component factories§.
         }
     }
 
-    const intro$16 = `
+    const intro$17 = `
 A component with a §@dom/Div§ as an inner container for other components and a §@dom/Span§
 representing the caption for the container component. It is useful for visually grouping related
 content under a common caption without imposing additional semantics on that content.
 
 **Class:** \`@vanilla-ts/components/LabeledContainer\`
 `;
-    const example$13 = `
+    const example$14 = `
 ### Code example
 
 \`\`\`
@@ -14952,18 +15865,18 @@ new VTS_App(document.body).append(example);
                 { Label: "Nightly builds", Value: "nightly" },
             ], "rbg-sample-1")
                 .value("beta"), $.hr(), new P("Choose how updates should be installed"), $.labeledCheckbox("Automatically download available updates").checked(true), $.labeledCheckbox("Install updates automatically").checked(true), $.labeledCheckbox("Install security updates automatically").checked(true).disabled(true));
-            this.append(this.markdown(intro$16), this.example([this.#container]), this.markdown("### Label position and label alignment"), new Div().addClass("example-properties")
-                .append(...labeledComponentLabelFlags([this.#container], false, "top", "center")), this.markdown(example$13), this.markdown(exampleCSS$1));
+            this.append(this.markdown(intro$17), this.example([this.#container]), this.markdown("### Label position and label alignment"), new Div().addClass("example-properties")
+                .append(...labeledComponentLabelFlags([this.#container], false, "top", "center")), this.markdown(example$14), this.markdown(exampleCSS$1));
         }
     }
 
-    const intro$15 = `
+    const intro$16 = `
 A component with an §@dom/EmailInput§ and a §@dom/Label§ representing a caption for the component.
 It lets users enter an email address and uses the browser's built-in validation for email syntax.
 
 **Class:** \`@vanilla-ts/components/LabeledEmailInput\`
 `;
-    const example$12 = `
+    const example$13 = `
 ### Code example
 
 \`\`\`
@@ -14987,20 +15900,20 @@ new VTS_App(document.body).append(example);
             this.#lInput = $
                 .labeledEmailInput("Business contact")
                 .emailInput(c => c.placeholder("sophie@example.com"));
-            this.append(this.markdown(intro$15), this.example([this.#lInput]), this.markdown("### Label position and label alignment"), new Div()
+            this.append(this.markdown(intro$16), this.example([this.#lInput]), this.markdown("### Label position and label alignment"), new Div()
                 .addClass("example-properties")
-                .append(...labeledComponentLabelFlags([this.#lInput], true, "start", "start")), this.markdown(example$12));
+                .append(...labeledComponentLabelFlags([this.#lInput], true, "start", "start")), this.markdown(example$13));
         }
     }
 
-    const intro$14 = `
+    const intro$15 = `
 A component with a §@dom/Meter§ and a §@dom/Span§ representing a caption for the component. It
 represents a scalar value within a known range. Use a §@dom/Progress§ component instead to represent
 the progress of a task.
 
 **Class:** \`@vanilla-ts/components/LabeledMeter\`
 `;
-    const example$11 = `
+    const example$12 = `
 ### Code example
 
 \`\`\`
@@ -15039,7 +15952,7 @@ new VTS_App(document.body).append(example);
             "68 out of 100" // Fallback content
             )
                 .meter(meter => meter.style("inlineSize", "15rem"));
-            this.append(this.markdown(intro$14), this.example([this.#lMeter]), this.markdown("### Configuration"), this.properties($.labeledCheckbox("Vertical orientation", undefined, "orientation")
+            this.append(this.markdown(intro$15), this.example([this.#lMeter]), this.markdown("### Configuration"), this.properties($.labeledCheckbox("Vertical orientation", undefined, "orientation")
                 .on("checked", (ev) => {
                 this.#lMeter.meter(cb => cb.orientation(ev.$.Checked ? Orientation.VERTICAL : Orientation.HORIZONTAL));
             }), $.labeledNumberInput("Current value:", undefined, this.#lMeter.Value.toString(), "", "0", "100")
@@ -15047,18 +15960,18 @@ new VTS_App(document.body).append(example);
                 this.#lMeter.value(numberInput.ValueAsNumber);
             }))), this.markdown("### Label position and label alignment"), new Div()
                 .addClass("example-properties")
-                .append(...labeledComponentLabelFlags([this.#lMeter], true, "start", "start")), this.markdown(example$11));
+                .append(...labeledComponentLabelFlags([this.#lMeter], true, "start", "start")), this.markdown(example$12));
         }
     }
 
-    const intro$13 = `
+    const intro$14 = `
 A component with a §@dom/NumberInput§ and a §@dom/Label§ representing a caption for the component.
 It lets users enter a number and optionally constrains the value through minimum, maximum and step
 attributes.
 
 **Class:** \`@vanilla-ts/components/LabeledNumberInput\`
 `;
-    const example$10 = `
+    const example$11 = `
 ### Code example
 
 \`\`\`
@@ -15083,7 +15996,7 @@ const example = new LabeledNumberInput(
 new VTS_App(document.body).append(example);
 \`\`\`
 `;
-    const css = `
+    const css$1 = `
 ### CSS example
 
 \`\`\`
@@ -15122,20 +16035,20 @@ new VTS_App(document.body).append(example);
                 .on("input", () => {
                 this.#lInput.NumberInput.DOM.setCustomValidity(this.#lInput.Value === "42" ? "" : "not_42");
             });
-            this.append(this.markdown(intro$13), this.example([this.#lInput]), this.markdown("### Label position and label alignment"), new Div()
+            this.append(this.markdown(intro$14), this.example([this.#lInput]), this.markdown("### Label position and label alignment"), new Div()
                 .addClass("example-properties")
-                .append(...labeledComponentLabelFlags([this.#lInput], true, "start", "start")), this.markdown(example$10), this.markdown(css));
+                .append(...labeledComponentLabelFlags([this.#lInput], true, "start", "start")), this.markdown(example$11), this.markdown(css$1));
         }
     }
 
-    const intro$12 = `
+    const intro$13 = `
 A component with a §@dom/P§ and a §@dom/Span§ representing a caption for the component. It combines
 a caption with a paragraph-sized block of related content and is useful for displaying labeled
 values or descriptions.
 
 **Class:** \`@vanilla-ts/components/LabeledParagraph\`
 `;
-    const example$$ = `
+    const example$10 = `
 ### Code example
 
 \`\`\`
@@ -15161,19 +16074,19 @@ et ea rebum. Stet clita kasd gubergren, no sea takimata sanctus est.
         /** @inheritdoc */
         buildExample() {
             this.#lParagraph = $.labeledParagraph("Sample text", lorem);
-            this.append(this.markdown(intro$12), this.example([this.#lParagraph]), this.markdown("### Label position and label alignment"), new Div()
+            this.append(this.markdown(intro$13), this.example([this.#lParagraph]), this.markdown("### Label position and label alignment"), new Div()
                 .addClass("example-properties")
-                .append(...labeledComponentLabelFlags([this.#lParagraph], true, "start", "start")), this.markdown(example$$));
+                .append(...labeledComponentLabelFlags([this.#lParagraph], true, "start", "start")), this.markdown(example$10));
         }
     }
 
-    const intro$11 = `
+    const intro$12 = `
 A component with a §@dom/PasswordInput§ and a §@dom/Label§ representing a caption for the component.
 It lets users enter sensitive text while the browser obscures the entered characters on screen.
 
 **Class:** \`@vanilla-ts/components/LabeledPasswordInput\`
 `;
-    const example$_ = `
+    const example$$ = `
 ### Code example
 
 \`\`\`
@@ -15197,20 +16110,20 @@ new VTS_App(document.body).append(example);
             this.#lInput = $
                 .labeledPasswordInput("Password")
                 .passwordInput(c => c.placeholder("Enter password"));
-            this.append(this.markdown(intro$11), this.example([this.#lInput]), this.markdown("### Label position and label alignment"), new Div()
+            this.append(this.markdown(intro$12), this.example([this.#lInput]), this.markdown("### Label position and label alignment"), new Div()
                 .addClass("example-properties")
-                .append(...labeledComponentLabelFlags([this.#lInput], true, "start", "start")), this.markdown(example$_));
+                .append(...labeledComponentLabelFlags([this.#lInput], true, "start", "start")), this.markdown(example$$));
         }
     }
 
-    const intro$10 = `
+    const intro$11 = `
 A component with a §@dom/Progress§ and a §@dom/Span§ representing a caption for the component. It
 represents the progress of a task, such as a download or file transfer. Use a §@dom/Meter§ component
 instead to represent a scalar value within a known range.
 
 **Class:** \`@vanilla-ts/components/LabeledProgress\`
 `;
-    const example$Z = `
+    const example$_ = `
 ### Code example
 
 \`\`\`
@@ -15250,7 +16163,7 @@ class.
             "70 out of 100" // Fallback content
             )
                 .progress(progress => progress.style("inlineSize", "15rem"));
-            this.append(this.markdown(intro$10), this.example([this.#lProgress]), this.markdown("### Configuration"), this.properties($.labeledCheckbox("Vertical orientation", undefined, "orientation")
+            this.append(this.markdown(intro$11), this.example([this.#lProgress]), this.markdown("### Configuration"), this.properties($.labeledCheckbox("Vertical orientation", undefined, "orientation")
                 .on("checked", (ev) => {
                 this.#lProgress.progress(cb => cb.orientation(ev.$.Checked ? Orientation.VERTICAL : Orientation.HORIZONTAL));
             }), $.labeledNumberInput("Maximum value:", undefined, "100", "", "1", "100")
@@ -15265,11 +16178,11 @@ class.
                 marginBlock: "0.5rem 0"
             })), this.markdown("### Label position and label alignment"), new Div()
                 .addClass("example-properties")
-                .append(...labeledComponentLabelFlags([this.#lProgress], true, "start", "start")), this.markdown(example$Z));
+                .append(...labeledComponentLabelFlags([this.#lProgress], true, "start", "start")), this.markdown(example$_));
         }
     }
 
-    const intro$$ = `
+    const intro$10 = `
 A component with a §@dom/RadioButton§ and a §@dom/Label§ representing a caption for the component.
 Radio buttons represent mutually exclusive choices where selecting one option deselects the others
 in the same group. This class mainly exists as a building block for
@@ -15277,7 +16190,7 @@ in the same group. This class mainly exists as a building block for
 
 **Class:** \`@vanilla-ts/components/LabeledRadioButton\`
 `;
-    const example$Y = `
+    const example$Z = `
 ### Code example
 
 \`\`\`
@@ -15304,7 +16217,7 @@ the corresponding documentation in the \`LabeledRadioButton\` class.
         }
         /** @inheritdoc */
         buildExample() {
-            this.append(this.markdown(intro$$), this.example([
+            this.append(this.markdown(intro$10), this.example([
                 this.#lrb = $.labeledRadioButton("Beta versions")
                     .on("checked", () => this.#rbgCb.value(this.#lrb.Checked ? "checked" : "unchecked"))
             ]), this.markdown("### Label position, label alignment and radio button state"), new Div()
@@ -15324,18 +16237,18 @@ the corresponding documentation in the \`LabeledRadioButton\` class.
                         break;
                 }
             }), ...labeledComponentLabelFlags([this.#lrb], true, "end", "start"), $.labeledCheckbox("Allow toggling the state")
-                .on("checked", () => this.#lrb.toggle(!this.#lrb.Toggle))), this.markdown(example$Y));
+                .on("checked", () => this.#lrb.toggle(!this.#lrb.Toggle))), this.markdown(example$Z));
         }
     }
 
-    const intro$_ = `
+    const intro$$ = `
 A component that groups multiple §@components/LabeledRadioButton§s into a single component that is
 similar to a §@components/LabeledContainer§. It presents a labeled set of mutually exclusive choices
 and ensures that only one radio button in the group is selected at a time.
 
 **Class:** \`@vanilla-ts/components/LabeledRadioButtonGroup\`
 `;
-    const example$X = `
+    const example$Y = `
 ### Code example
 
 \`\`\`
@@ -15375,7 +16288,7 @@ in the \`RadioButtonGroup\` class.
         }
         /** @inheritdoc */
         buildExample() {
-            this.append(this.markdown(intro$_), this.example([
+            this.append(this.markdown(intro$$), this.example([
                 this.#lrbg = $.labeledRadioButtonGroup("Your position", [
                     { Label: "Software developer", Value: "software_developer" },
                     { Label: "Security engineer", Value: "security_engineer" },
@@ -15403,18 +16316,18 @@ in the \`RadioButtonGroup\` class.
             }), 
             // $.labeledContainer("Inner radio button group").append(
             ...labeledComponentLabelFlags([this.#lrbg.RadioButtonGroup], true, "end", "start"), $.labeledCheckbox("Allow toggling the state")
-                .on("checked", () => this.#lrbg.toggle(!this.#lrbg.Toggle))), this.markdown(example$X));
+                .on("checked", () => this.#lrbg.toggle(!this.#lrbg.Toggle))), this.markdown(example$Y));
         }
     }
 
-    const intro$Z = `
+    const intro$_ = `
 A component with a §@dom/RangeInput§ and a §@dom/Label§ representing a caption for the component.
 The label is automatically associated with the range input through its \`for\` and \`id\`
 attributes. It lets users select an approximate numeric value from a bounded range using a slider.
 
 **Class:** \`@vanilla-ts/components/LabeledRangeInput\`
 `;
-    const example$W = `
+    const example$X = `
 ### Code example
 
 \`\`\`
@@ -15443,7 +16356,7 @@ new VTS_App(document.body).append(
     new P("Current value: ", value)
         .style({
             marginBlock: "0.5rem 0",
-            width: "10rem"
+            inlineSize: "10rem"
         })
 );
 \`\`\`
@@ -15468,12 +16381,12 @@ new VTS_App(document.body).append(
                 .rangeInput(rangeInput => rangeInput
                 .style("inlineSize", "15rem")
                 .on("input", () => value.text(rangeInput.Value)));
-            this.append(this.markdown(intro$Z), this.example([
+            this.append(this.markdown(intro$_), this.example([
                 this.#lRangeInput,
                 new P("Current value: ", value = new Code(this.#lRangeInput.Value))
                     .style({
                     marginBlock: "0.5rem 0",
-                    width: "10rem"
+                    inlineSize: "10rem"
                 })
             ]), this.markdown("### Configuration"), this.properties($.labeledCheckbox("Vertical orientation", undefined, "orientation")
                 .on("checked", event => {
@@ -15490,18 +16403,18 @@ new VTS_App(document.body).append(
                 value.text(this.#lRangeInput.Value);
             }))), this.markdown("### Label position and label alignment"), new Div()
                 .addClass("example-properties")
-                .append(...labeledComponentLabelFlags([this.#lRangeInput], true, "start", "start")), this.markdown(example$W));
+                .append(...labeledComponentLabelFlags([this.#lRangeInput], true, "start", "start")), this.markdown(example$X));
         }
     }
 
-    const intro$Y = `
+    const intro$Z = `
 A component with a §@dom/SearchInput§ and a §@dom/Label§ representing a caption for the component.
 It provides a single-line field for entering search terms and may receive search-specific behavior
 or styling from the browser.
 
 **Class:** \`@vanilla-ts/components/LabeledSearchInput\`
 `;
-    const example$V = `
+    const example$W = `
 ### Code example
 
 \`\`\`
@@ -15525,19 +16438,19 @@ new VTS_App(document.body).append(example);
             this.#lInput = $
                 .labeledSearchInput("Search")
                 .searchInput(c => c.placeholder("Enter search term..."));
-            this.append(this.markdown(intro$Y), this.example([this.#lInput]), this.markdown("### Label position and label alignment"), new Div()
+            this.append(this.markdown(intro$Z), this.example([this.#lInput]), this.markdown("### Label position and label alignment"), new Div()
                 .addClass("example-properties")
-                .append(...labeledComponentLabelFlags([this.#lInput], true, "start", "start")), this.markdown(example$V));
+                .append(...labeledComponentLabelFlags([this.#lInput], true, "start", "start")), this.markdown(example$W));
         }
     }
 
-    const intro$X = `
+    const intro$Y = `
 A component with an §@dom/Select§ and a §@dom/Label§ representing a caption for the component. It
 lets users choose one or more entries from a predefined list of options.
 
 **Class:** \`@vanilla-ts/components/LabeledSelect\`
 `;
-    const example$U = `
+    const example$V = `
 ### Code example
 
 \`\`\`
@@ -15561,7 +16474,7 @@ const example = new LabeledSelect("Fruits", options)
 
 const log = new P("Select a fruit from the dropdown above.")
     .style({
-        width: "20rem",
+        inlineSize: "20rem",
         marginBlockStart: "1rem"
     });
 
@@ -15603,7 +16516,7 @@ const example = new LabeledSelect("Fruits")
 
 const log = new P("Select fruits from the list above.")
     .style({
-        width: "20rem",
+        inlineSize: "20rem",
         marginBlockStart: "1rem"
     });
 
@@ -15635,7 +16548,7 @@ new VTS_App(document.body).append(example, log);
             ];
             const log = new P("Select a fruit from the dropdown above.")
                 .style({
-                width: "20rem",
+                inlineSize: "20rem",
                 marginBlockStart: "1rem"
             });
             this.#lInput = $.labeledSelect("Fruits", options)
@@ -15644,7 +16557,7 @@ new VTS_App(document.body).append(example, log);
                 .on("change", () => log.phrase("Selected fruit (value): ", new Em(this.#lInput.Value)));
             const logMultiple = new P("Select fruits from the list above.")
                 .style({
-                width: "20rem",
+                inlineSize: "20rem",
                 marginBlockStart: "1rem"
             });
             const updateMultipleLog = () => {
@@ -15664,12 +16577,12 @@ new VTS_App(document.body).append(example, log);
                 new Option("Eggplant").value("eggplant")
             ]))
                 .on("change", updateMultipleLog);
-            this.append(this.markdown(intro$X), this.example([
+            this.append(this.markdown(intro$Y), this.example([
                 this.#lInput,
                 log
             ]), this.markdown("### Label position and label alignment"), new Div()
                 .addClass("example-properties")
-                .append(...labeledComponentLabelFlags([this.#lInput], true, "top", "start")), this.markdown(example$U), this.markdown("---"), this.markdown(introMultiple$2), this.example([
+                .append(...labeledComponentLabelFlags([this.#lInput], true, "top", "start")), this.markdown(example$V), this.markdown("---"), this.markdown(introMultiple$2), this.example([
                 this.#lInputMultiple,
                 logMultiple
             ]), this.markdown("### Label position and label alignment"), new Div()
@@ -15678,7 +16591,7 @@ new VTS_App(document.body).append(example, log);
         }
     }
 
-    const intro$W = `
+    const intro$X = `
 A component with a §@dom/TemporalInput§ and a §@dom/Label§ representing a caption for the component.
 The label is automatically associated with the temporal input through its \`for\` and \`id\`
 attributes. The inner input can represent a date, time, local date and time, month or week, depending
@@ -15763,7 +16676,7 @@ across browser engines and platforms.
     };
     const initialType = TemporalType.DateTime;
     const initialConfig = temporalInputConfigurations[initialType];
-    const example$T = `
+    const example$U = `
 ### Code example
 
 \`\`\`
@@ -15810,12 +16723,12 @@ new VTS_App(document.body).append(example);
                 .labelPosition(LabelPosition.TOP)
                 .on("input", () => value.text(this.#lTemporalInput.Value));
             const labeledTemporalInputs = [this.#lTemporalInput];
-            this.append(this.markdown(intro$W), this.example([
+            this.append(this.markdown(intro$X), this.example([
                 this.#lTemporalInput,
                 new P("Current value: ", value = new Code(this.#lTemporalInput.Value))
                     .style({
                     marginBlock: "0.5rem 0",
-                    width: "20rem"
+                    inlineSize: "20rem"
                 })
             ]), this.markdown("### Configuration"), this.properties(temporalTypeSelect = $.labeledSelect("Temporal type", [
                 new Option("TemporalType.Date").value(TemporalType.Date.toString()),
@@ -15874,18 +16787,18 @@ new VTS_App(document.body).append(example);
                 value.text(this.#lTemporalInput.Value);
             }), stepGranularity = new Span(`\u2003(Step granularity is ${initialConfig.stepDescription})`)), this.markdown("### Label position and label alignment"), new Div()
                 .addClass("example-properties")
-                .append(...labeledComponentLabelFlags(labeledTemporalInputs, true, "start", "start")), this.markdown(example$T));
+                .append(...labeledComponentLabelFlags(labeledTemporalInputs, true, "start", "start")), this.markdown(example$U));
         }
     }
 
-    const intro$V = `
+    const intro$W = `
 A component with a §@dom/TextArea§ and a §@dom/Label§ representing a caption for the component. The
 label is automatically associated with the textarea through its \`for\` and \`id\` attributes. It
 lets users enter and edit multiple lines of plain text.
 
 **Class:** \`@vanilla-ts/components/LabeledTextArea\`
 `;
-    const example$S = `
+    const example$T = `
 ### Code example
 
 \`\`\`
@@ -15940,7 +16853,7 @@ new VTS_App(document.body).append(example);
                 .textArea(textArea => textArea
                 .placeholder("Enter your message here")
                 .resizable("vertical"));
-            this.append(this.markdown(intro$V), this.example([this.#lTextArea]), this.markdown("### Configuration"), this.properties($.labeledNumberInput("Visible rows:", undefined, this.#lTextArea.TextArea.Rows.toString(), "", "1", "20")
+            this.append(this.markdown(intro$W), this.example([this.#lTextArea]), this.markdown("### Configuration"), this.properties($.labeledNumberInput("Visible rows:", undefined, this.#lTextArea.TextArea.Rows.toString(), "", "1", "20")
                 .numberInput(numberInput => numberInput.on("input", () => {
                 this.#lTextArea.TextArea.rows(numberInput.ValueAsNumber);
             })), $.labeledNumberInput("Visible columns:", undefined, this.#lTextArea.TextArea.Cols.toString(), "", "1", "100")
@@ -15966,17 +16879,17 @@ new VTS_App(document.body).append(example);
             }))
                 .style("marginBlockStart", "0.5rem")), this.markdown("### Label position and label alignment"), new Div()
                 .addClass("example-properties")
-                .append(...labeledComponentLabelFlags([this.#lTextArea], true, "top", "start")), this.markdown(example$S));
+                .append(...labeledComponentLabelFlags([this.#lTextArea], true, "top", "start")), this.markdown(example$T));
         }
     }
 
-    const intro$U = `
+    const intro$V = `
 A component with a §@dom/TextInput§ and a §@dom/Label§ representing a caption for the component. It
 provides a labeled, single-line field for entering and editing plain text.
 
 **Class:** \`@vanilla-ts/components/LabeledTextInput\`
 `;
-    const example$R = `
+    const example$S = `
 ### Code example
 
 \`\`\`
@@ -16000,9 +16913,9 @@ new VTS_App(document.body).append(example);
             this.#lInput = $
                 .labeledTextInput("Username")
                 .textInput(c => c.placeholder("Enter your name here"));
-            this.append(this.markdown(intro$U), this.example([this.#lInput]), this.markdown("### Label position and label alignment"), new Div()
+            this.append(this.markdown(intro$V), this.example([this.#lInput]), this.markdown("### Label position and label alignment"), new Div()
                 .addClass("example-properties")
-                .append(...labeledComponentLabelFlags([this.#lInput], true, "start", "start")), this.markdown(example$R));
+                .append(...labeledComponentLabelFlags([this.#lInput], true, "start", "start")), this.markdown(example$S));
         }
     }
 
@@ -16510,6 +17423,7 @@ new VTS_App(document.body).append(example);
                 .on("pointerleave", this.fncOnPointerLeave, this.passiveTrue)
                 .visible(true)
                 .focus();
+            this.syncTooltipAttachments();
             this.menuMutationObserver.observe(this.ui.DOM, { childList: true, subtree: true }); // eslint-disable-line jsdoc/require-jsdoc
             return this;
         }
@@ -16528,11 +17442,14 @@ new VTS_App(document.body).append(example);
                 .off("pointerleave", this.fncOnPointerLeave, this.passiveTrue)
                 .visible(false);
             this.DOM.remove();
+            this.syncTooltipAttachments();
             this.emit(new PopupMenuHideEvent(this))
                 .style({
                 /* eslint-disable jsdoc/require-jsdoc */
                 left: null,
-                top: null
+                top: null,
+                insetInlineStart: null,
+                insetBlockStart: null,
                 /* eslint-enable */
             });
             this.lastFocusedElement instanceof HTMLElement && this.lastFocusedElement.focus();
@@ -16586,8 +17503,8 @@ new VTS_App(document.body).append(example);
             // Initial position of the popup menu.
             this.style({
                 /* eslint-disable jsdoc/require-jsdoc */
-                left: `${position?.x}px`,
-                top: `${position?.y}px`
+                insetInlineStart: `${position?.x}px`,
+                insetBlockStart: `${position?.y}px`
                 /* eslint-enable */
             });
             /**
@@ -16596,10 +17513,10 @@ new VTS_App(document.body).append(example);
              */
             const rect = this.DOM.getBoundingClientRect();
             if ((window.scrollX + rect.left + rect.width) > layoutViewportWidth) {
-                this.style("left", `${layoutViewportWidth - rect.width}px`);
+                this.style("insetInlineStart", `${layoutViewportWidth - rect.width}px`);
             }
             if ((window.scrollY + rect.top + rect.height) > layoutViewportHeight) {
-                this.style("top", `${layoutViewportHeight - rect.height}px`);
+                this.style("insetBlockStart", `${layoutViewportHeight - rect.height}px`);
             }
         }
         /**
@@ -16748,7 +17665,7 @@ new VTS_App(document.body).append(example);
         }
     }
 
-    const intro$T = `
+    const intro$U = `
 A popup menu for presenting a temporary list of commands. A \`PopupMenu\` can contain selectable
 \`MenuItem\` components, non-selectable \`MenuHeading\` components and \`MenuSeparator\` components.
 Menu items can include content and a hint (usually a keyboard shortcut), hold application-specific
@@ -16762,7 +17679,7 @@ and *Escape* keys.
 **Classes:** \`@vanilla-ts/components/PopupMenu\`, \`@vanilla-ts/components/MenuItem\`,
 \`@vanilla-ts/components/MenuHeading\`, \`@vanilla-ts/components/MenuSeparator\`
 `;
-    const example$Q = `
+    const example$R = `
 ### Code example
 
 \`\`\`
@@ -16879,7 +17796,7 @@ new VTS_App(document.body).append(
             })
                 .on("hide", () => logEvent("PopupMenuHideEvent", " received."));
             let showMenuButton;
-            this.append(this.markdown(intro$T), this.example([
+            this.append(this.markdown(intro$U), this.example([
                 showMenuButton = $.buttonRegular("Show menu")
                     .style({ inlineSize: "8rem" })
                     .on("click", () => {
@@ -16899,18 +17816,18 @@ new VTS_App(document.body).append(
                         .append(new LiUl("No menu event received yet."));
                     eventReceived = false;
                 })
-            ]), this.markdown(example$Q));
+            ]), this.markdown(example$R));
         }
     }
 
-    const intro$S = `
+    const intro$T = `
 A component that groups multiple §@components/LabeledRadioButton§s into a single component. It
 presents a set of mutually exclusive choices and ensures that only one radio button is selected at
 a time.
 
 **Class:** \`@vanilla-ts/components/RadioButtonGroup\`
 `;
-    const example$P = `
+    const example$Q = `
 ### Code example
 
 \`\`\`
@@ -16946,7 +17863,7 @@ in the \`RadioButtonGroup\` class.
         }
         /** @inheritdoc */
         buildExample() {
-            this.append(this.markdown(intro$S), this.example([
+            this.append(this.markdown(intro$T), this.example([
                 this.#rbg = $.radioButtonGroup([
                     { Label: "Regular updates", Value: "regular" },
                     { Label: "Beta versions", Value: "beta" },
@@ -16957,11 +17874,11 @@ in the \`RadioButtonGroup\` class.
                 .addClass("example-properties")
                 .append(...labeledComponentLabelFlags([this.#rbg], true, "end", "start"), $.labeledCheckbox("Horizontal alignment")
                 .on("checked", (ev) => this.#rbg.orientation(ev.$.Checked ? Orientation.HORIZONTAL : Orientation.VERTICAL)), $.labeledCheckbox("Allow toggling the state")
-                .on("checked", () => this.#rbg.toggle(!this.#rbg.Toggle))), this.markdown(example$P));
+                .on("checked", () => this.#rbg.toggle(!this.#rbg.Toggle))), this.markdown(example$Q));
         }
     }
 
-    const intro$R = `
+    const intro$S = `
 A container for content that may overflow its available area. It provides horizontal and vertical
 scrolling with consistently styled scroll bars across platforms and user agents. Either direction
 can be enabled independently; native scroll bars can also be used when required.
@@ -16973,7 +17890,7 @@ scroll bars remain synchronized.
 
 **Class:** \`@vanilla-ts/components/ScrollContainer\`
 `;
-    const example$O = `
+    const example$P = `
 ### Code example
 
 \`\`\`
@@ -16986,7 +17903,7 @@ const content = new Div(
         new P(\`\${index + 1}. Content that extends beyond the visible width of the container.\`)
     )
 )
-    .style("width", "max-content");
+    .style("inlineSize", "max-content");
 
 const scrollContainer = new ScrollContainer(true, true)
     .addClass("scroll-container")
@@ -17027,7 +17944,7 @@ const { X, Y } = scrollContainer.ScrollOffset;
         /** @inheritdoc */
         buildExample() {
             const content = new Div(...Array.from({ length: 12 }, (_, index) => new P(`${index + 1}. Content that extends beyond the visible width of the container.`)))
-                .style("width", "max-content");
+                .style("inlineSize", "max-content");
             this.#scrollContainer = $.scrollContainer(true, true)
                 .style({
                 inlineSize: "24rem",
@@ -17038,7 +17955,7 @@ const { X, Y } = scrollContainer.ScrollOffset;
             this.#scrollContainer.Content.style({
                 padding: "1rem",
             });
-            this.append(this.markdown(intro$R), this.example([this.#scrollContainer]), this.markdown("### Configuration"), this.properties($.labeledCheckbox("Horizontal scrolling")
+            this.append(this.markdown(intro$S), this.example([this.#scrollContainer]), this.markdown("### Configuration"), this.properties($.labeledCheckbox("Horizontal scrolling")
                 .checked(true)
                 .on("checked", event => {
                 this.#scrollContainer
@@ -17064,11 +17981,11 @@ const { X, Y } = scrollContainer.ScrollOffset;
                 left: getComputedStyle(this.#scrollContainer.DOM).direction === "ltr" ? 100 : -100,
                 top: 100,
                 behavior: "smooth"
-            }))), this.markdown(example$O));
+            }))), this.markdown(example$P));
         }
     }
 
-    const intro$Q = `
+    const intro$R = `
 A component that provides controls for navigating through an object that implements \`ISteppable\`.
 It can move to the first, previous, next or last entry and optionally move backwards or forwards by
 a page. The availability of its buttons is automatically synchronized with the current index and
@@ -17079,7 +17996,7 @@ completed change.
 
 **Class:** \`@vanilla-ts/components/Stepper\`
 `;
-    const example$N = `
+    const example$O = `
 ### Code example
 
 \`\`\`
@@ -17176,7 +18093,7 @@ new VTS_App(document.body).append(
                 position.text(`${steppable.Index + 1} / ${steppable.Count}`);
                 status.phrase(new Code("SteppedEvent"), ` received (${++steppedEventCount}): Index = ${event.$.Index}.`);
             });
-            this.append(this.markdown(intro$Q), this.example([
+            this.append(this.markdown(intro$R), this.example([
                 new Div(selectedEntry, this.#stepper, status)
                     .style({
                     display: "flex",
@@ -17190,7 +18107,7 @@ new VTS_App(document.body).append(
                 new Option("VERTICAL").value("vertical"),
                 new Option("VERTICAL_ALT").value("vertical-alt")
             ])
-                .select(select => select.style("width", "12rem"))
+                .select(select => select.style("inlineSize", "12rem"))
                 .value("horizontal")
                 .on("change", () => {
                 switch (appearanceSelect.Value) {
@@ -17220,11 +18137,11 @@ new VTS_App(document.body).append(
                 BackwardContinuous: event.$.Checked,
                 ForwardContinuous: event.$.Checked,
                 PageForwardContinuous: event.$.Checked
-            }))), this.markdown(example$N));
+            }))), this.markdown(example$O));
         }
     }
 
-    const intro$P = `
+    const intro$Q = `
 A component for indicating that an operation is in progress when its duration or completion cannot
 be determined. Unlike a §@components/BusyOverlay§, a \`Throbber\` does not block interaction with
 the rest of the user interface and can be placed next to the content whose busy state it represents.
@@ -17235,7 +18152,7 @@ shown below.
 
 **Class:** \`@vanilla-ts/components/Throbber\`
 `;
-    const example$M = `
+    const example$N = `
 ### Code example
 
 \`\`\`
@@ -17247,13 +18164,13 @@ const classic = new Throbber()
     .addClass("throbber") // Use default styling
     // Increase/decrease \`borderWidth\` in CSS or at runtime for a thicker/thinner
     // outer throbber ring. A visually appealing value is \`calc(<width> / 10)\`.
-    .style({ width: "4rem", borderWidth: "0.4rem" });
+    .style({ inlineSize: "4rem", borderWidth: "0.4rem" });
 
 const modern = new Throbber()
     .addClass("throbber", "modern") // 'modern' => Use alternate styling
     // Increase/decrease the variable \`--throbber-stroke-width\` in CSS or
     // at runtime for a thicker/thinner outer throbber ring.
-    .style("width", "4rem");
+    .style("inlineSize", "4rem");
 
 const example = new Div(
     new Div(new P("Classic"), classic)
@@ -17284,12 +18201,12 @@ modern.Active = true;
             let modern;
             this.#throbbers = [
                 classic = $.throbber()
-                    .style({ width: "4rem", borderWidth: "0.4rem" }),
+                    .style({ inlineSize: "4rem", borderWidth: "0.4rem" }),
                 modern = $.throbber()
                     .addClass("modern")
-                    .style("width", "4rem")
+                    .style("inlineSize", "4rem")
             ];
-            this.append(this.markdown(intro$P), this.example([
+            this.append(this.markdown(intro$Q), this.example([
                 new Div(new Div(new P("Classic"), classic)
                     .style({
                     display: "flex",
@@ -17310,7 +18227,7 @@ modern.Active = true;
                 .checked(true)
                 .on("checked", event => {
                 this.#throbbers.forEach(throbber => throbber.active(event.$.Checked));
-            })), this.markdown(example$M));
+            })), this.markdown(example$N));
         }
     }
 
@@ -17358,7 +18275,7 @@ modern.Active = true;
         }
     }
 
-    const intro$O = `
+    const intro$P = `
 The components provided by the \`@vanilla-ts/core\` package ...
 `;
     class CoreIntroductionEx extends BaseExample {
@@ -17369,7 +18286,162 @@ The components provided by the \`@vanilla-ts/core\` package ...
         buildExample() {
             this
                 .addClass("ex-core-introduction")
-                .append(this.markdown(intro$O));
+                .append(this.markdown(intro$P));
+        }
+    }
+
+    const intro$O = `
+Every component that is inherited from \`AElementComponent\` can display a custom tooltip. Tooltips
+are intended as an alternative to the \`title\` attribute to address its shortcomings (no styling
+options, limited text length). Otherwise the look and feel is very similar to that of the standard
+DOM \`title\` attribute.
+
+Tooltips support tethering. A tether is a visual link between a tooltip and its owner, such as a
+small arrow. Setting a globale CSS variable named \`--tooltip-tether-enabled\` to \`1\` enables the
+tether for all tooltips by default. Setting the variable to \`0\` disables tethering globally or
+within a section (a missing variable has the same effect). The nearest \`tt-tether\` or
+\`tt-no-tether\` class on the owner or an ancestor of it always overrides the variable setting. A
+nested \`tt-tether\` can enable tethers again. If both classes are on the same element,
+\`tt-no-tether\` wins.
+
+If desired, change the default tooltip position with, for example:
+
+\`\`\`
+import { AElementComponent, TooltipPosition } from "@vanilla-ts/core";
+
+AElementComponent.DefaultTooltipPosition = TooltipPosition.BOTTOM_CENTER;
+\`\`\`
+
+The initial default is \`TooltipPosition.DEFAULT\` which is optically equivalent
+to \`TooltipPosition.BOTTOM_START\`. Alternatively set the global CSS variable
+\`--tooltip-default-position\` to one of the valid values (see file \`Common.css\`).
+
+
+__Notes:__
+
+- Tooltips __must not__ be used for displaying large, complex component trees.
+- Their styling should be sparse.
+- They also __must not__ provide any interactivity, custom focus or event handling.
+
+None of this is actively prevented by technical measures, but no steps are taken to address the
+problems that arise from such 'abuses'.
+`;
+    const example$M = `
+### Code example
+
+\`\`\`
+import {
+    IElementWithChildrenComponent,
+    TooltipPosition,
+    VTS_App
+} from "@vanilla-ts/core";
+import { lines, P, Ul } from "@vanilla-ts/dom";
+
+let ttc: IElementWithChildrenComponent<HTMLElement> | undefined;
+
+const example = new P(...lines("Hover over this element&#x5c;nto see the tooltip."))
+    // Forcibly enable the tooltip tether element here on \´example\´.
+    .addClass("tt-tether")
+    .style({
+        padding: "1rem",
+        border: "1px solid lightgrey",
+        borderRadius: "1rem",
+        overflow: "auto"
+    })
+    .resizable("both")
+    .tooltip(
+        "Supported tooltips features:",
+        new Ul(
+            "Placement at any side of its owner component (top, end, bottom, start).",
+            "Alignment to the start, center or end of the selected side.",
+            "'Tethering', a visual connection to its owner component.",
+            "Automatic, sensible fallback positions, if the desired placement isn't " +
+            "possible due to the position of its owner with regard to the viewport."
+        ),
+        "For special cases, the tooltip show and hide delays can be customized, " +
+        "and the internal tooltip container can be accessed."
+    )
+    // If needed, permanently override the tooltip position for this component instance:
+    // .tooltipPosition(TooltipPosition.BOTTOM_CENTER)
+    // Get access to the internal tooltip container to add a CSS class later.
+    // Must be called _after_ (re-)setting a tooltip with \`tooltip()\` or \`Tooltip\`!
+    // Equivalent to:
+    // \`ttc = example.TooltipContainer;\`
+    .tooltipContainer((container) => {
+        ttc = container;
+    });
+
+// Always check \`ttc.Disposed\`!
+ttc && !ttc.Disposed && ttc.addClass("my-ttc");
+
+new VTS_App(document.body).append(example);
+\`\`\`
+`;
+    const css = `
+### CSS example
+
+\`\`\`
+.my-ttc {
+    ul {
+        padding-inline-start: 2rem;
+    }
+}
+\`\`\`
+`;
+    class TooltipsEx extends BaseExample {
+        constructor() {
+            super("Tooltips");
+        }
+        /** @inheritdoc */
+        buildExample() {
+            let ttc;
+            const p = new P(...lines("Hover over this element\nto see the tooltip."))
+                .addClass("tt-tether")
+                .style({
+                padding: "1rem",
+                border: "var(--1px) solid lightgrey",
+                borderRadius: "1rem",
+                overflow: "auto"
+            })
+                .resizable("both")
+                .tooltip("Supported tooltips features:", new Ul("Placement at any side of its owner component (top, end, bottom, start).", "Alignment to the start, center or end of the selected side.", "'Tethering', a visual connection to its owner component.", "Automatic, sensible fallback positions, if the desired placement isn't " +
+                "possible due to the position of its owner with regard to the viewport."), "For special use cases, the tooltip show and hide delays can be customized, " +
+                "and the internal tooltip container can be accessed.")
+                // .tooltipPosition(TooltipPosition.BOTTOM_CENTER)
+                .tooltipContainer((container) => {
+                ttc = container;
+            });
+            ttc && !ttc.Disposed && ttc.addClass("my-ttc");
+            let ls_side;
+            let ls_alignment;
+            const setTooltipPosition = () => {
+                const position = Object.values(TooltipPosition).find(value => value === `tt-${ls_side.Value}-${ls_alignment.Value}`);
+                position && (p.TooltipPosition = position);
+            };
+            this
+                .append(this.markdown(intro$O), this.example([
+                // new Div(p)
+                p
+            ], [p]), this.markdown("### Configuration"), this.properties(ls_side = $.labeledSelect("Tooltip side", [
+                new Option("TOP").value("top"),
+                new Option("END").value("end"),
+                new Option("BOTTOM").value("bottom"),
+                new Option("START").value("start")
+            ])
+                .value("bottom")
+                .on("change", setTooltipPosition), ls_alignment = $.labeledSelect("Tooltip alignment", [
+                new Option("START").value("start"),
+                new Option("CENTER").value("center"),
+                new Option("END").value("end")
+            ])
+                .value("start")
+                .on("change", setTooltipPosition), $.labeledCheckbox("Display tether")
+                .checked(true)
+                .on("checked", (ev) => {
+                p
+                    .removeClass("tt-no-tether", "tt-tether")
+                    .addClass(ev.$.Checked ? "tt-tether" : "tt-no-tether");
+            })), this.markdown(example$M), this.markdown(css));
         }
     }
 
@@ -17907,7 +18979,7 @@ const dataList = new DataList(
 const example = new TextInput()
     .attrib("list", dataList.ID)
     .placeholder("Choose or enter a city")
-    .style("width", "12rem");
+    .style("inlineSize", "12rem");
 
 new VTS_App(document.body).append(example, dataList);
 \`\`\`
@@ -17922,7 +18994,7 @@ new VTS_App(document.body).append(example, dataList);
             const textInput = new TextInput()
                 .attrib("list", dataList.ID)
                 .placeholder("Choose or enter a city")
-                .style("width", "12rem");
+                .style("inlineSize", "12rem");
             this.append(this.markdown(intro$F), this.example([
                 textInput,
                 dataList
@@ -18410,7 +19482,7 @@ import { Img, P } from "@vanilla-ts/dom";
 const example = new Img("./res/XPR15789.jpg")
     .width(3240)   // If possible, always set width and height
     .height(2160)  // explicitly to avoid layout shifts!
-    .style({ "width": "25rem", "height": "auto" })
+    .style({ inlineSize: "25rem", blockSize: "auto" })
     .loading("lazy");
 const p = new P("Of course it has to be a picture of a cat!")
     .style("textAlign", "center");
@@ -18427,7 +19499,7 @@ new VTS_App(document.body).append(example, p);
             const img = new Img("./res/XPR15789.jpg")
                 .width(3240)
                 .height(2160)
-                .style({ "width": "25rem", "height": "auto" })
+                .style({ inlineSize: "25rem", blockSize: "auto" })
                 .loading("lazy");
             const p = new P("Of course it has to be a picture of a cat!")
                 .style("textAlign", "center");
@@ -18717,17 +19789,17 @@ const example = new Menu()
     .append(
         new LiUl(
             bf.buttonRegular("Cut")
-                .title("Cut the selected text")
+                .tooltip("Cut the selected text")
                 .on("click", () => console.log("Fake 'Cut text' executed"))
         ),
         new LiUl(
             bf.buttonRegular("Copy")
-                .title("Copy the selected text")
+                .tooltip("Copy the selected text")
                 .on("click", () => console.log("Fake 'Copy text' executed"))
         ),
         new LiUl(
             bf.buttonRegular("Paste")
-                .title("Paste text from the clipboard")
+                .tooltip("Paste text from the clipboard")
                 .on("click", () => console.log("Fake 'Paste text' executed"))
         )
     );
@@ -18748,7 +19820,7 @@ new VTS_App(document.body).append(example);
     padding: 0;
     > li {
         > button.regular {
-            width: 5rem;
+            inline-size: 5rem;
         }
     }
 }
@@ -18765,11 +19837,11 @@ new VTS_App(document.body).append(example);
                 new Menu()
                     .addClass("menu-example")
                     .append(new LiUl(bf.buttonRegular("Cut")
-                    .title("Cut the selected text")
+                    .tooltip("Cut the selected text")
                     .on("click", () => console.log("Fake 'Cut text' executed"))), new LiUl(bf.buttonRegular("Copy")
-                    .title("Copy the selected text")
+                    .tooltip("Copy the selected text")
                     .on("click", () => console.log("Fake 'Copy text' executed"))), new LiUl(bf.buttonRegular("Paste")
-                    .title("Paste text from the clipboard")
+                    .tooltip("Paste text from the clipboard")
                     .on("click", () => console.log("Fake 'Paste text' executed"))))
             ]), this.markdown(example$n), this.markdown(exampleCSS));
         }
@@ -19014,12 +20086,12 @@ const example = new Select([
     )
 ])
     .value("tokyo")
-    .style("width", "10rem")
+    .style("inlineSize", "10rem")
     .on("change", () => log.phrase("Selected city (value): ", new Em(example.Value)));
 
 const log = new P("Select a city from the grouped dropdown above.")
     .style({
-        width: "25rem",
+        inlineSize: "25rem",
         marginBlockStart: "1rem"
     });
 
@@ -19072,12 +20144,12 @@ const example = new Select()
             new Option("Tokyo").value("tokyo").selected(true)
         )
     ])
-    .style("width", "10rem")
+    .style("inlineSize", "10rem")
     .on("change", updateLog);
 
 const log = new P("Select one or more cities from the list above.")
     .style({
-        width: "25rem",
+        inlineSize: "25rem",
         marginBlockStart: "1rem"
     });
 
@@ -19100,7 +20172,7 @@ new VTS_App(document.body).append(example, log);
         buildExample() {
             const log = new P("Select a city from the grouped dropdown above.")
                 .style({
-                width: "25rem",
+                inlineSize: "25rem",
                 marginBlockStart: "1rem"
             });
             const select = new Select([
@@ -19113,11 +20185,11 @@ new VTS_App(document.body).append(example, log);
                 new OptGroup("Asia", new Option("Seoul").value("seoul"), new Option("Kyoto").value("kyoto").disabled(true), new Option("Shanghai").value("shanghai"), new Option("Tokyo").value("tokyo"))
             ])
                 .value("tokyo")
-                .style("width", "10rem")
+                .style("inlineSize", "10rem")
                 .on("change", () => log.phrase("Selected city (value): ", new Em(select.Value)));
             const logMultiple = new P("Select one or more cities from the list above.")
                 .style({
-                width: "25rem",
+                inlineSize: "25rem",
                 marginBlockStart: "1rem"
             });
             const selectMultiple = new Select()
@@ -19132,7 +20204,7 @@ new VTS_App(document.body).append(example, log);
                 new OptGroup("South America", new Option("São Paulo").value("sao-paulo"), new Option("Buenos Aires").value("buenos-aires"), new Option("Rio de Janeiro").value("rio-de-janeiro")).disabled(true),
                 new OptGroup("Asia", new Option("Seoul").value("seoul"), new Option("Kyoto").value("kyoto").disabled(true), new Option("Shanghai").value("shanghai"), new Option("Tokyo").value("tokyo").selected(true))
             ])
-                .style("width", "10rem")
+                .style("inlineSize", "10rem")
                 .on("change", () => {
                 const values = Array.from(selectMultiple.SelectedOptions, option => option.Value);
                 logMultiple.phrase("Selected cities (values): ", new Em(values.join(", ") || "None"));
@@ -19182,7 +20254,7 @@ const example = new Div(
     new Text("="),
     output = new Output()
         .for("range-output number-output")
-        .style("width", "3rem"),
+        .style("inlineSize", "3rem"),
 )
     .on("input", updateOutput)
     .style({
@@ -19217,7 +20289,7 @@ new VTS_App(document.body).append(example);
                     .max("1000")
                     .value("10"), new Text$1("="), output = new Output()
                     .for("range-output number-output")
-                    .style("width", "3rem"))
+                    .style("inlineSize", "3rem"))
                     .on("input", updateOutput)
                     .style({
                     display: "flex",
@@ -19614,6 +20686,94 @@ new VTS_App(document.body).append(example);
     }
 
     const intro$8 = `
+A component that encapsulates the DOM element
+%\`<selectedcontent>\`|https://developer.mozilla.org/en-US/docs/Web/HTML/Reference/Elements/selectedcontent%.
+It displays a clone of the currently selected \`Option\` inside the closed control of a customizable
+§@dom/Select§. The component must be placed inside a \`Button\`, which in turn must be the first
+child of the \`Select\`. Its contents are managed by the browser and therefore cannot be added
+through the component API.
+
+Customizable selects and \`<selectedcontent>\` are not supported by all browsers yet. In browsers
+without support, the select remains usable but is displayed as a conventional native control. In the
+example below the first option's content (the emoji) is hidden inside the \`<selectedcontent>\`
+element.
+
+**Class:** \`@vanilla-ts/dom/SelectedContent\`
+`;
+    const example$8 = `
+### Code example
+
+\`\`\`
+import { VTS_App } from "@vanilla-ts/core";
+import { Button, Em, Option, P, Select, SelectedContent, Span } from "@vanilla-ts/dom";
+
+const example = new Select([
+    new Button(new SelectedContent()),
+    new Option(new Span("🍎 "), new Span("Apple")).value("apple"),
+    new Option(new Span("🍌 "), new Span("Banana")).value("banana"),
+    new Option(new Span("🍒 "), new Span("Cherry")).value("cherry")
+])
+    .addClass("selectedcontent-example")
+    .value("banana")
+    .on("change", () => log.phrase("Selected fruit (value): ", new Em(example.Value)));
+
+const log = new P("Select a fruit from the dropdown above.")
+    .style({
+        inlineSize: "20rem",
+        marginBlockStart: "1rem"
+    });
+
+new VTS_App(document.body).append(example, log);
+\`\`\`
+
+
+### CSS
+
+\`\`\`
+select.selectedcontent-example {
+    /* &::picker(select) {
+        appearance: base-select;
+    } */
+    appearance: base-select;
+    display: flex;
+    align-items: center;
+    inline-size: 10rem;
+    selectedcontent {
+        > span:first-child {
+            display: none;
+        }
+    }
+}
+\`\`\`
+`;
+    class SelectedContentEx extends BaseExample {
+        constructor() {
+            super("SelectedContent");
+        }
+        /** @inheritdoc */
+        buildExample() {
+            const log = new P("Select a fruit from the dropdown above.")
+                .style({
+                inlineSize: "20rem",
+                marginBlockStart: "1rem"
+            });
+            const select = new Select([
+                new Button(new SelectedContent()),
+                new Option(new Span("🍎 "), new Span("Apple")).value("apple"),
+                new Option(new Span("🍌 "), new Span("Banana")).value("banana"),
+                new Option(new Span("🍒 "), new Span("Cherry")).value("cherry")
+            ])
+                .addClass("selectedcontent-example")
+                .value("banana")
+                .on("change", () => log.phrase("Selected fruit (value): ", new Em(select.Value)));
+            this.append(this.markdown(intro$8), this.example([
+                select,
+                log
+            ]), this.markdown(example$8));
+        }
+    }
+
+    const intro$7 = `
 A component that encapsulates a native DOM select element
 (%\`<select>\`|https://developer.mozilla.org/en-US/docs/Web/HTML/Element/select%).
 It provides a menu from which users can select one or, when configured accordingly, multiple
@@ -19623,7 +20783,7 @@ This component is also available as a §@components/LabeledSelect§.
 
 **Class:** \`@vanilla-ts/dom/Select\`
 `;
-    const example$8 = `
+    const example$7 = `
 ### Code example
 
 \`\`\`
@@ -19640,12 +20800,12 @@ const options: SelectChild[] = [
 
 const example = new Select(options)
     .value("cherry")
-    .style("width", "8rem")
+    .style("inlineSize", "8rem")
     .on("change", () => log.phrase("Selected fruit (value): ", new Em(example.Value)));
 
 const log = new P("Select a fruit from the dropdown above.")
     .style({
-        width: "20rem",
+        inlineSize: "20rem",
         marginBlockStart: "1rem"
     });
 
@@ -19682,12 +20842,12 @@ const example = new Select()
         new Option("Dragonfruit").value("dragonfruit"),
         new Option("Eggplant").value("eggplant")
     ])
-    .style("width", "10rem")
+    .style("inlineSize", "10rem")
     .on("change", updateLog);
 
 const log = new P("Select fruits from the list above.")
     .style({
-        width: "20rem",
+        inlineSize: "20rem",
         marginBlockStart: "1rem"
     });
 
@@ -19717,19 +20877,19 @@ new VTS_App(document.body).append(example, log);
             ];
             const log = new P("Select a fruit from the dropdown above.")
                 .style({
-                width: "20rem", marginBlockStart: "1rem"
+                inlineSize: "20rem", marginBlockStart: "1rem"
             });
             function updateSingleLog() {
                 log.phrase("Selected fruit (value): ", new Em(select.Value));
             }
             const select = new Select(options)
                 .value("cherry")
-                .style("width", "10rem")
+                .style("inlineSize", "10rem")
                 .on("change", updateSingleLog);
             //
             const logMultiple = new P("Select fruits from the list above.")
                 .style({
-                width: "20rem",
+                inlineSize: "20rem",
                 marginBlockStart: "1rem"
             });
             function updateMultipleLog() {
@@ -19746,103 +20906,15 @@ new VTS_App(document.body).append(example, log);
                 new Option("Dragonfruit").value("dragonfruit"),
                 new Option("Eggplant").value("eggplant")
             ])
-                .style("width", "10rem")
+                .style("inlineSize", "10rem")
                 .on("change", updateMultipleLog);
-            this.append(this.markdown(intro$8), this.example([
-                select,
-                log
-            ]), this.markdown(example$8), this.markdown("---"), this.markdown(introMultiple), this.example([
-                selectMultiple,
-                logMultiple
-            ]), this.markdown(exampleMultiple));
-        }
-    }
-
-    const intro$7 = `
-A component that encapsulates the DOM element
-%\`<selectedcontent>\`|https://developer.mozilla.org/en-US/docs/Web/HTML/Reference/Elements/selectedcontent%.
-It displays a clone of the currently selected \`Option\` inside the closed control of a customizable
-§@dom/Select§. The component must be placed inside a \`Button\`, which in turn must be the first
-child of the \`Select\`. Its contents are managed by the browser and therefore cannot be added
-through the component API.
-
-Customizable selects and \`<selectedcontent>\` are not supported by all browsers yet. In browsers
-without support, the select remains usable but is displayed as a conventional native control. In the
-example below the first option's content (the emoji) is hidden inside the \`<selectedcontent>\`
-element.
-
-**Class:** \`@vanilla-ts/dom/SelectedContent\`
-`;
-    const example$7 = `
-### Code example
-
-\`\`\`
-import { VTS_App } from "@vanilla-ts/core";
-import { Button, Em, Option, P, Select, SelectedContent, Span } from "@vanilla-ts/dom";
-
-const example = new Select([
-    new Button(new SelectedContent()),
-    new Option(new Span("🍎 "), new Span("Apple")).value("apple"),
-    new Option(new Span("🍌 "), new Span("Banana")).value("banana"),
-    new Option(new Span("🍒 "), new Span("Cherry")).value("cherry")
-])
-    .addClass("selectedcontent-example")
-    .value("banana")
-    .on("change", () => log.phrase("Selected fruit (value): ", new Em(example.Value)));
-
-const log = new P("Select a fruit from the dropdown above.")
-    .style({
-        width: "20rem",
-        marginBlockStart: "1rem"
-    });
-
-new VTS_App(document.body).append(example, log);
-\`\`\`
-
-
-### CSS
-
-\`\`\`
-select.selectedcontent-example {
-    /* &::picker(select) {
-        appearance: base-select;
-    } */
-    appearance: base-select;
-    display: flex;
-    align-items: center;
-    inline-size: 10rem;
-    selectedcontent {
-        > span:first-child {
-            display: none;
-        }
-    }
-}
-\`\`\`
-`;
-    class SelectedContentEx extends BaseExample {
-        constructor() {
-            super("SelectedContent");
-        }
-        /** @inheritdoc */
-        buildExample() {
-            const log = new P("Select a fruit from the dropdown above.")
-                .style({
-                width: "20rem",
-                marginBlockStart: "1rem"
-            });
-            const select = new Select([
-                new Button(new SelectedContent()),
-                new Option(new Span("🍎 "), new Span("Apple")).value("apple"),
-                new Option(new Span("🍌 "), new Span("Banana")).value("banana"),
-                new Option(new Span("🍒 "), new Span("Cherry")).value("cherry")
-            ])
-                .addClass("selectedcontent-example")
-                .value("banana")
-                .on("change", () => log.phrase("Selected fruit (value): ", new Em(select.Value)));
             this.append(this.markdown(intro$7), this.example([
                 select,
                 log
-            ]), this.markdown(example$7));
+            ]), this.markdown(example$7), this.markdown("---"), this.markdown(introMultiple), this.example([
+                selectMultiple,
+                logMultiple
+            ]), this.markdown(exampleMultiple));
         }
     }
 
@@ -19978,7 +21050,7 @@ function getTemporalInput(type: TemporalType): Div {
     }
     return new Div(
         // The CSS for \`.temporal-input-type\` could be something like
-        // \`display: inline-block; width: 20rem;\`
+        // \`display: inline-block; inline-size: 20rem;\`
         new Code("TemporalType." + typeName).addClass("temporal-input-type"),
         new TemporalInput(tt)
     );
@@ -20237,6 +21309,7 @@ new VTS_App(document.body).append(example);
         "#@core/Introduction",
         "#@core/ElementComponentVoid",
         "#@core/ElementComponentWithChildren",
+        "#@core/Tooltips",
         "#@core/EventBus",
         "#@core/Component factories",
         // DOM
@@ -20335,6 +21408,7 @@ new VTS_App(document.body).append(example);
     let coreIntroductionEx;
     let elementComponentVoidEx;
     let elementComponentWithChildrenEx;
+    let tooltipsEx;
     let eventBusEx;
     let componentFactoriesEx;
     // DOM
@@ -20424,7 +21498,7 @@ new VTS_App(document.body).append(example);
      */
     function navigateTo(target, sender, focus) {
         // console.log(target, sender);
-        console.time();
+        // console.time();
         prevSenderOfNavigateTo?.removeClass("selected");
         prevSenderOfNavigateTo = sender;
         focus
@@ -20445,6 +21519,9 @@ new VTS_App(document.body).append(example);
                 break;
             case "#@core/ElementComponentWithChildren":
                 example = elementComponentWithChildrenEx ??= new ElementComponentWithChildrenEx();
+                break;
+            case "#@core/Tooltips":
+                example = tooltipsEx ??= new TooltipsEx();
                 break;
             case "#@core/EventBus":
                 example = eventBusEx ??= new EventBusEx();
@@ -20701,7 +21778,7 @@ new VTS_App(document.body).append(example);
             case "#@components/Viewer":
                 break;
             default:
-                console.timeEnd();
+                // console.timeEnd();
                 return;
         }
         APP.ExampleContainer.Children[0] !== example && APP.ExampleContainer // Variant 1 (see `App.ts`)
@@ -20709,7 +21786,7 @@ new VTS_App(document.body).append(example);
             .remove()
             .append(example);
         document.location.hash = target;
-        console.timeEnd();
+        // console.timeEnd();
     }
 
     /**

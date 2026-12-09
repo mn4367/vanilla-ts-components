@@ -139,6 +139,40 @@
     /* #endregion */
     /* #endregion */
     /* //////////////////////////////////////// */
+    /* //////////////////////////////////////// */
+    /* #region Tooltips */
+    /* Optional default position for tooltips (if not set programmatically on an individual tooltip).
+      Possible values: `tt-top-start`, `tt-top-center`, `tt-top-end`, `tt-end-start`,
+      `tt-end-center`, `tt-end-end`, `tt-bottom-end`, `tt-bottom-center`, `tt-bottom-start`,
+      `tt-start-end`, `tt-start-center`, `tt-start-start`. */
+    /* --tooltip-default-position: tt-bottom-center; */
+    --tooltip-gap: var(--base-size-quarter, 0.25rem);
+    --tooltip-max-inline-size: 25rem;
+    /* --tooltip-max-block-size: 5rem; */
+    --tooltip-viewport-padding: var(--4px);
+    --tooltip-font-size: 0.9rem;
+    --tooltip-padding: var(--base-size-quarter) var(--base-size-half);
+    --tooltip-border: var(--1px) solid var(--black-15);
+    --tooltip-border-radius: var(--base-size-quarter);
+    --tooltip-color: var(--font-color);
+    --tooltip-background: var(--black-5);
+    --tooltip-box-shadow: var(--3px) var(--3px) var(--15px) calc(-1 * var(--4px)) hsla(0 0% 0% / 0.25);
+    /* Enable tooltip tethering by default. Any other value than `1` or a missing variable disables
+       it. Apart from that, tethering can always be enabled/disabled locally by using the classes
+       `tt-tether` and/or `tt-no-tether` on the tooltip owner. */
+    --tooltip-tether-enabled: 1;
+    /* The default tooltip tether is a square rotated by 45° and shifted inwards which optically
+       results in an arrow pointing to the component described by the tooltip. */
+    --tooltip-tether-size: var(--10px, 0.75rem);
+    /* For other shapes set `--tooltip-tether-depth` to the size of the outward projection and
+       `--tooltip-tether-half-width` to half the width along the edge. This can be done either here
+       or in the file where the shape is defined. See the file `Common.css` for an example. */
+    /*
+    --tooltip-tether-depth: var(--5px);
+    --tooltip-tether-half-width: var(--10px);
+    */
+    /* #endregion */
+    /* //////////////////////////////////////// */
 }
 /* #endregion */
 
@@ -169,8 +203,23 @@ dialog {
     /* text-rendering: var(--text-rendering); */
     outline: none;
 }
-/* input[type="date"], */
-/* input[type="datetime-local"], */
+/* Make something 'invisible'. `sr-only` is identical to `visually-hidden` but should be used
+   explicitly to keep text readable for screen readers only. */
+.sr-only,
+.visually-hidden {
+    clip-path: inset(100%);
+    clip: rect(1px, 1px, 1px, 1px);
+    inline-size: 1px;
+    block-size: 1px;
+    border: none;
+    padding: 0;
+    margin: 0;
+    overflow: hidden;
+    position: absolute;
+    white-space: nowrap;
+}
+input[type="date"],
+input[type="datetime-local"],
 input[type="email"],
 input[type="month"],
 input[type="number"],
@@ -178,9 +227,9 @@ input[type="password"],
 input[type="search"],
 input[type="tel"],
 input[type="text"],
-/* input[type="time"], */
+input[type="time"],
 input[type="url"],
-/* input[type="week"], */
+input[type="week"],
 textarea {
     -webkit-user-select: text;
     user-select: text;
@@ -283,6 +332,238 @@ img.disabled,
 img[disabled] {
     filter: contrast(0.6) opacity(0.8);
 }
+hr {
+    inline-size: 100%;
+    border: none;
+    block-size: var(--1px);
+    background: var(--border-color);
+}
+/* #endregion */
+/* #region Tooltips */
+[id^="__TOOLTIPS__"] {
+    /* Manadatory! Therefore already set in the code. */
+    /* display: contents; */
+    > .__tooltip__ {
+        padding: var(--tooltip-padding);
+        font-size: var(--tooltip-font-size);
+        border: var(--tooltip-border);
+        border-radius: var(--tooltip-border-radius);
+        color: var(--tooltip-color);
+        background: var(--tooltip-background);
+        box-shadow: var(--tooltip-box-shadow);
+        /*  */
+        --_tooltip-viewport-padding: max(0px, var(--tooltip-viewport-padding, 4px));
+        --_tooltip-anchor-gap: var(--tooltip-gap);
+        position: fixed;
+        box-sizing: border-box;
+        inline-size: max-content;
+        block-size: max-content;
+        max-inline-size: min(var(--tooltip-max-inline-size, 100%), calc(100% - 2 * var(--_tooltip-viewport-padding)));
+        max-block-size: min(var(--tooltip-max-block-size, 100%), calc(100% - 2 * var(--_tooltip-viewport-padding)));
+        overflow: auto;
+        overflow-wrap: anywhere;
+        &.tt-tether:popover-open {
+            /* Depth is how far the shape sticks out from the tooltip. It adds to the gap.
+               Half-width is how far the shape extends to either side of where it meets the tooltip.
+               This keeps it away from the corners.” The default diamond/arrow uses half its
+               diagonal for both. */
+            --_tooltip-tether-half-diagonal: calc(var(--tooltip-tether-size) / 1.41421356237);
+            --_tooltip-anchor-gap: calc(var(--tooltip-gap) + var(--tooltip-tether-depth, var(--_tooltip-tether-half-diagonal)));
+            --_tooltip-tether-guard: min(50%, calc(var(--tooltip-tether-half-width, var(--_tooltip-tether-half-diagonal)) + var(--tooltip-border-radius, 0px)));
+            --_tooltip-tether-position: clamp(var(--_tooltip-tether-guard),
+                    var(--_tooltip-tether-offset),
+                    calc(100% - var(--_tooltip-tether-guard)));
+            display: flex;
+            flex-direction: column;
+            overflow: visible;
+            > .__tooltip-content__ {
+                min-block-size: 0;
+                overflow: auto;
+            }
+            &[data-tether-side]::before {
+                content: "";
+                position: absolute;
+                box-sizing: border-box;
+                inline-size: var(--tooltip-tether-size);
+                aspect-ratio: 1;
+                background: var(--tooltip-background);
+                border-top: var(--tooltip-border);
+                border-left: var(--tooltip-border);
+                transform: translate(-50%, -50%) rotate(var(--_tooltip-tether-rotation));
+                pointer-events: none;
+            }
+            &[data-tether-side="top"]::before {
+                --_tooltip-tether-rotation: 45deg;
+                top: calc(0px - var(--_tooltip-tether-edge));
+                left: var(--_tooltip-tether-position);
+            }
+            &[data-tether-side="bottom"]::before {
+                --_tooltip-tether-rotation: 225deg;
+                top: calc(100% + var(--_tooltip-tether-edge));
+                left: var(--_tooltip-tether-position);
+            }
+            &[data-tether-side="left"]::before {
+                --_tooltip-tether-rotation: -45deg;
+                top: var(--_tooltip-tether-position);
+                left: calc(0px - var(--_tooltip-tether-edge));
+            }
+            &[data-tether-side="right"]::before {
+                --_tooltip-tether-rotation: 135deg;
+                top: var(--_tooltip-tether-position);
+                left: calc(100% + var(--_tooltip-tether-edge));
+            }
+        }
+    }
+}
+/* Uncomment the CSS block below to preview a 20px-wide, 5px-deep tab on tooltips where the class
+   `tt-tether` has been set on its owner. The box is centered on the tooltip edge, so its height is
+   twice the depth and only the outward half is painted. The 45° rotation which is defined above in
+   the various `data-tether-*` selectors and which is unwanted here is simply reset (subtracted). */
+/*
+[id^="__TOOLTIPS__"] > .__tooltip__.tt-tether:popover-open {
+    --tooltip-tether-depth: 5px;
+    --tooltip-tether-half-width: 10px;
+    &[data-tether-side]::before {
+        inline-size: calc(2 * var(--tooltip-tether-half-width));
+        block-size: calc(2 * var(--tooltip-tether-depth));
+        border: 0;
+        clip-path: inset(0 0 50% 0 round 2px 2px 0 0);
+        transform: translate(-50%, -50%) rotate(calc(var(--_tooltip-tether-rotation) - 45deg));
+    }
+}
+*/
+@supports (inset-inline-start: anchor(self-start)) and (position-try-fallbacks: --vts-tooltip-inline-end) {
+    [id^="__TOOLTIPS__"] {
+        > .__tooltip__ {
+            --_tooltip-side-room: sign(50% - anchor(center, 50%));
+            position-anchor: auto;
+            inset: var(--_tooltip-viewport-padding);
+            margin: 0;
+            inset-inline-start: max(var(--_tooltip-viewport-padding), anchor(self-start, 0px));
+            inset-block-start: max(var(--_tooltip-viewport-padding), calc(anchor(self-end, 0px) + var(--_tooltip-anchor-gap)));
+            justify-self: unsafe self-start;
+            align-self: unsafe self-start;
+            position-try-fallbacks:
+                --vts-tooltip-inline-end,
+                flip-block,
+                --vts-tooltip-inline-end flip-block,
+                --vts-tooltip-beside,
+                --vts-tooltip-viewport;
+            &.tt-top-start,
+            &.tt-top-center,
+            &.tt-top-end {
+                inset-block-start: var(--_tooltip-viewport-padding);
+                inset-block-end: max(var(--_tooltip-viewport-padding), calc(anchor(self-start, 0px) + var(--_tooltip-anchor-gap)));
+                align-self: unsafe self-end;
+            }
+            &.tt-top-center,
+            &.tt-bottom-center {
+                inset-inline-start: var(--_tooltip-viewport-padding);
+                justify-self: anchor-center;
+                position-try-fallbacks: flip-block, --vts-tooltip-beside, --vts-tooltip-viewport;
+            }
+            &.tt-top-end,
+            &.tt-bottom-end {
+                inset-inline-start: var(--_tooltip-viewport-padding);
+                inset-inline-end: max(var(--_tooltip-viewport-padding), anchor(self-end, 0px));
+                justify-self: unsafe self-end;
+                position-try-fallbacks:
+                    --vts-tooltip-inline-start,
+                    flip-block,
+                    --vts-tooltip-inline-start flip-block,
+                    --vts-tooltip-beside,
+                    --vts-tooltip-viewport;
+            }
+            /* If less than one third of an owner is visible at a viewport block edge and the
+               tooltip is set to appear beside it, a centered placement above or below the owner is
+               calculated. Clipping by other ancestors does not count toward the threshold. */
+            &:is(.tt-start-start, .tt-start-center, .tt-start-end, .tt-end-start, .tt-end-center, .tt-end-end) {
+                /* `anchor()` measures from the edge of the inset being resolved. Sort the distances
+                   so the same calculation works on both block edges. */
+                --_tooltip-owner-near: min(anchor(self-start, 0px), anchor(self-end, 0px));
+                --_tooltip-owner-far: max(anchor(self-start, 0px), anchor(self-end, 0px));
+                --_tooltip-owner-visible: max(0px, min(100%, var(--_tooltip-owner-far)) - max(0px, var(--_tooltip-owner-near)));
+                --_tooltip-owner-clipped: calc(max(0, sign((var(--_tooltip-owner-far) - var(--_tooltip-owner-near)) / 3 - var(--_tooltip-owner-visible))) * max(0, sign(var(--_tooltip-owner-visible))) * max(0, sign(100% - var(--_tooltip-owner-visible))));
+                /* Make side attempts fail the fit test when the threshold is met.
+                   The perpendicular and final attempts reset both block insets. */
+                --_tooltip-side-inset: calc(var(--_tooltip-viewport-padding) + 100% * var(--_tooltip-owner-clipped));
+                inset-block: var(--_tooltip-side-inset);
+            }
+            &.tt-end-start,
+            &.tt-end-center,
+            &.tt-end-end {
+                inset-inline-start: max(var(--_tooltip-viewport-padding), calc(anchor(self-end, 0px) + var(--_tooltip-anchor-gap)));
+            }
+            &.tt-start-start,
+            &.tt-start-center,
+            &.tt-start-end {
+                inset-inline-start: var(--_tooltip-viewport-padding);
+                inset-inline-end: max(var(--_tooltip-viewport-padding), calc(anchor(self-start, 0px) + var(--_tooltip-anchor-gap)));
+                justify-self: unsafe self-end;
+            }
+            /* Try the vertical placement before the unrestricted side fallback. This keeps room for
+               a final viewport fallback within five attempts. */
+            &.tt-end-start,
+            &.tt-start-start {
+                inset-block-start: max(var(--_tooltip-side-inset), anchor(self-start, 0px));
+                position-try-fallbacks:
+                    --vts-tooltip-block-end,
+                    flip-inline,
+                    --vts-tooltip-beside flip-start,
+                    --vts-tooltip-beside,
+                    --vts-tooltip-viewport;
+            }
+            &.tt-end-center,
+            &.tt-start-center {
+                align-self: anchor-center;
+                position-try-fallbacks: flip-inline, --vts-tooltip-beside flip-start, --vts-tooltip-beside, --vts-tooltip-viewport;
+            }
+            &.tt-end-end,
+            &.tt-start-end {
+                inset-block-end: max(var(--_tooltip-side-inset), anchor(self-end, 0px));
+                align-self: unsafe self-end;
+                position-try-fallbacks:
+                    --vts-tooltip-block-start,
+                    flip-inline,
+                    --vts-tooltip-beside flip-start,
+                    --vts-tooltip-beside,
+                    --vts-tooltip-viewport;
+            }
+        }
+    }
+}
+/* Shift to the opposite viewport edge before flipping across the anchor. */
+@position-try --vts-tooltip-inline-end {
+    inset-inline-start: var(--_tooltip-viewport-padding);
+    justify-self: unsafe self-end;
+}
+@position-try --vts-tooltip-inline-start {
+    inset-inline-end: var(--_tooltip-viewport-padding);
+    justify-self: unsafe self-start;
+}
+@position-try --vts-tooltip-block-end {
+    inset-block-start: var(--_tooltip-side-inset);
+    align-self: unsafe self-end;
+}
+@position-try --vts-tooltip-block-start {
+    inset-block-end: var(--_tooltip-side-inset);
+    align-self: unsafe self-start;
+}
+/* Choose the side with more room, each inset measures the anchor's center from its own viewport
+   edge. If both insets are equal, inline-end is preferred. */
+@position-try --vts-tooltip-beside {
+    inset-inline-start: calc(var(--_tooltip-viewport-padding) + clamp(0, 1 + var(--_tooltip-side-room), 1) * max(0px, anchor(self-end, 0px) + var(--_tooltip-anchor-gap) - var(--_tooltip-viewport-padding)));
+    inset-inline-end: calc(var(--_tooltip-viewport-padding) + max(0, var(--_tooltip-side-room)) * max(0px, anchor(self-start, 0px) + var(--_tooltip-anchor-gap) - var(--_tooltip-viewport-padding)));
+    inset-block: var(--_tooltip-viewport-padding);
+    justify-self: anchor-center;
+    align-self: anchor-center;
+}
+/* Use the full viewport (with padding) as a last resort. */
+@position-try --vts-tooltip-viewport {
+    inset: var(--_tooltip-viewport-padding);
+    justify-self: center;
+    align-self: center;
+}
 /* #endregion */
 /* #region Semantic sizes. */
 .sz-tiny {
@@ -326,12 +607,6 @@ img[disabled] {
     zoom: 140%;
 }
 /* #endregion. */
-hr {
-    width: 100%;
-    border: none;
-    height: var(--1px);
-    background: var(--border-color);
-}
 /* #endregion */
 
 /* #region ../src/style/default/Vars.css */
@@ -342,8 +617,8 @@ hr {
 body {
     display: flex;
     flex-direction: column;
-    width: 100dvw;
-    height: 100dvh;
+    inline-size: 100dvw;
+    block-size: 100dvh;
     margin: 0;
     padding: 0;
     font-family: var(--system-ui);
@@ -353,8 +628,8 @@ body {
         position: relative;
         display: flex;
         flex-direction: column;
-        width: 100%;
-        height: 100%;
+        inline-size: 100%;
+        block-size: 100%;
         flex-grow: 1;
         background-color: inherit;
     }
@@ -388,7 +663,7 @@ body {
         .canvas {
             .wide-label {
                 .lc-label {
-                    width: 15rem;
+                    inline-size: 15rem;
                     background: var(--black-5);
                 }
             }
@@ -436,8 +711,9 @@ a {
         --btn-font-size: 1rem;
         --btn-font-color: var(--font-color);
         --btn-border-radius: var(--6px);
-        --btn-border: var(--1px) solid var(--black-20);
-        --btn-border-bottom: var(--1px) solid var(--black-35);
+        --btn-border-width: var(--1px);
+        --btn-border: var(--btn-border-width) solid var(--black-20);
+        --btn-border-block-end: var(--1px) solid var(--black-35);
         --btn-background: var(--black-0);
         --btn-active-background: var(--black-5);
         --btn-default-border: var(--1px) solid transparent;
@@ -447,7 +723,7 @@ a {
         --btn-default-disabled-background: linear-gradient(var(--color-primary-light), var(--color-primary-lighter));
         --btn-default-color: var(--black-0);
         --btn-disabled-border: var(--1px) solid var(--black-5);
-        --btn-disabled-border-bottom: var(--1px) solid var(--black-15);
+        --btn-disabled-border-block-end: var(--1px) solid var(--black-15);
         --btn-disabled-background: var(--black-0);
         --btn-disabled-font-color: var(--font-disabled-color);
         --btn-warn-font-color: var(--color-warn);
@@ -458,18 +734,18 @@ a {
         position: relative;
         /* margin: var(--btn-margin); */
         padding-inline: var(--btn-padding-inline);
-        height: var(--btn-regular-height);
+        block-size: var(--btn-regular-height);
         font-size: var(--btn-font-size);
         color: var(--btn-font-color);
         border-radius: var(--btn-border-radius);
         border: var(--btn-border);
-        border-bottom: var(--btn-border-bottom);
+        border-block-end: var(--btn-border-block-end);
         background: var(--btn-background);
         box-shadow: none;
         &.disabled,
         &:disabled {
             border: var(--btn-disabled-border);
-            border-bottom: var(--btn-disabled-border-bottom);
+            border-block-end: var(--btn-disabled-border-block-end);
             background: var(--btn-disabled-background);
             color: var(--btn-disabled-font-color);
         }
@@ -477,7 +753,7 @@ a {
             background: var(--btn-active-background);
         }
         &.default {
-            height: var(--btn-regular-default-height);
+            block-size: var(--btn-regular-default-height);
             border: var(--btn-default-border);
             background: var(--btn-default-background);
             color: var(--btn-default-color);
@@ -519,7 +795,7 @@ a {
     :disabled button,
     [disabled] button {
         border: var(--btn-disabled-border);
-        border-bottom: var(--btn-disabled-border-bottom);
+        border-block-end: var(--btn-disabled-border-block-end);
         background: var(--btn-disabled-background);
         color: var(--btn-disabled-font-color);
         &.default {
@@ -629,8 +905,8 @@ input[type="checkbox"]:not(.switch) {
     justify-content: center;
     /* Still broken in Safari TP 237, therefore uses `width` and `height` explicitly. */
     /* aspect-ratio: 1; */
-    width: var(--checkbox-size);
-    height: var(--checkbox-size);
+    inline-size: var(--checkbox-size);
+    block-size: var(--checkbox-size);
     margin: 0;
     padding: 0;
     border-radius: var(--checkbox-border-radius);
@@ -659,8 +935,8 @@ input[type="checkbox"]:not(.switch) {
             position: absolute;
             /* Still broken in Safari TP 237, therefore uses `width` and `height` explicitly. */
             /* aspect-ratio: 1; */
-            width: var(--checkbox-size);
-            height: var(--checkbox-size);
+            inline-size: var(--checkbox-size);
+            block-size: var(--checkbox-size);
             background: var(--checkbox-checked-checkmark-background);
             content: "";
         }
@@ -706,8 +982,8 @@ input[type="checkbox"].switch {
     align-items: center;
     /* Still broken in Safari TP 237, therefore uses `width` and `height` explicitly. */
     /* aspect-ratio: var(--switch-size-ratio); */
-    width: calc(var(--switch-size) * var(--switch-size-ratio));
-    height: var(--switch-size);
+    inline-size: calc(var(--switch-size) * var(--switch-size-ratio));
+    block-size: var(--switch-size);
     margin: 0;
     padding: 0;
     border: var(--switch-border);
@@ -729,8 +1005,8 @@ input[type="checkbox"].switch {
         transition: var(--switch-transition);
         /* Still broken in Safari TP 237, therefore uses `width` and `height` explicitly. */
         /* aspect-ratio: 1; */
-        width: calc(var(--switch-size) - var(--2px));
-        height: calc(var(--switch-size) - var(--2px));
+        inline-size: calc(var(--switch-size) - var(--2px));
+        block-size: calc(var(--switch-size) - var(--2px));
         background: var(--switch-button-background);
         border-radius: 50%;
         content: "";
@@ -793,15 +1069,15 @@ html:has(dialog[open].modal) {
     flex-direction: column;
     inset-block-start: 0;
     inset-block-end: 0;
-    width: fit-content;
-    height: fit-content;
+    inline-size: fit-content;
+    block-size: fit-content;
     /*
-     * !! `min-width`/`min-height` should always be adapted to the size of the respective dialog.
-     * They also __must__ be given as a _numeric_ CSS values, otherwise resizing the dialog doesn't
-     * work properly!.
+     * !! `min-width`/`min-height`/`min-inline-size`/`min-block-size` should always be adapted to
+     * the size of the respective dialog. They also __must__ be given as a _numeric_ CSS values,
+     * otherwise resizing the dialog doesn't work properly!.
      */
-    min-width: 5rem;
-    min-height: 5rem;
+    min-inline-size: 5rem;
+    min-block-size: 5rem;
     overflow: hidden;
     margin: 0;
     padding: var(--dlg-padding);
@@ -844,6 +1120,10 @@ html:has(dialog[open].modal) {
         }
     }
     /* #region Resizers. */
+    /*
+     * Not using logical CSS properties like `inset-block-start` or `inset-inline-start` simplifies
+     * sizing and positioning.
+     */
     > [class*="rs-"] {
         position: absolute;
         margin: 0;
@@ -869,7 +1149,7 @@ html:has(dialog[open].modal) {
     }
     > [class*="rs-n"],
     > [class*="rs-s"] {
-        height: var(--dlg-resizer-size);
+        block-size: var(--dlg-resizer-size);
     }
     > .rs-ne,
     > .rs-e,
@@ -877,7 +1157,7 @@ html:has(dialog[open].modal) {
     > .rs-sw,
     > .rs-w,
     > .rs-nw {
-        width: var(--dlg-resizer-size);
+        inline-size: var(--dlg-resizer-size);
     }
     > .rs-n,
     > .rs-s {
@@ -956,7 +1236,7 @@ style for native DOM input elements. `Input.css` has to be included in order to 
 here work correctly.
 */
 input[type="email"] {
-    height: var(--input-height);
+    block-size: var(--input-height);
     margin: 0;
     padding-inline: var(--input-text-inline-padding);
     padding-block: 0;
@@ -964,7 +1244,7 @@ input[type="email"] {
     /* padding-block: var(--input-text-block-padding); */
     border-radius: var(--input-border-radius);
     border: var(--input-border);
-    border-bottom: var(--input-border-dark);
+    border-block-end: var(--input-border-dark);
     background: var(--input-background);
     font-size: 1rem;
     color: var(--font-color);
@@ -975,7 +1255,7 @@ input[type="email"] {
     &:disabled {
         color: var(--font-disabled-color);
         border: var(--input-disabled-border);
-        border-bottom: var(--input-disabled-border-dark);
+        border-block-end: var(--input-disabled-border-dark);
         background: var(--input-disabled-background);
     }
 }
@@ -1005,7 +1285,7 @@ input[type="email"] {
     > .menu-separator,
     > .menu-heading {
         list-style: none;
-        height: var(--22px);
+        block-size: var(--22px);
         margin: 0;
         padding: 0;
         line-height: 1.1;
@@ -1048,7 +1328,7 @@ input[type="email"] {
             content: "\2713\A0\A0";
             display: inline-block;
             margin-inline-start: -1.1rem;
-            width: 1.1rem;
+            inline-size: 1.1rem;
         }
         > .hint {
             flex-grow: 1;
@@ -1067,13 +1347,13 @@ input[type="email"] {
         font-weight: bolder;
     }
     > .menu-separator {
-        height: var(--1px);
+        block-size: var(--1px);
         margin: 0 0.7rem;
         padding: var(--5px) 0;
         > hr {
             margin: 0;
             padding: 0;
-            height: var(--1px);
+            block-size: var(--1px);
             border: none;
             background-color: var(--menu-separator-color);
         }
@@ -1235,7 +1515,7 @@ style for native DOM input elements. `Input.css` has to be included in order to 
 here work correctly.
 */
 input[type="number"] {
-    height: var(--input-height);
+    block-size: var(--input-height);
     margin: 0;
     padding-inline-start: var(--input-text-inline-padding);
     padding-block: 0;
@@ -1243,7 +1523,7 @@ input[type="number"] {
     /* padding-block: var(--input-text-block-padding); */
     border-radius: var(--input-border-radius);
     border: var(--input-border);
-    border-bottom: var(--input-border-dark);
+    border-block-end: var(--input-border-dark);
     background: var(--input-background);
     font-size: 1rem;
     color: var(--font-color);
@@ -1254,7 +1534,7 @@ input[type="number"] {
     &:disabled {
         color: var(--font-disabled-color);
         border: var(--input-disabled-border);
-        border-bottom: var(--input-disabled-border-dark);
+        border-block-end: var(--input-disabled-border-dark);
         background: var(--input-disabled-background);
     }
 }
@@ -1267,7 +1547,7 @@ style for native DOM input elements. `Input.css` has to be included in order to 
 here work correctly.
 */
 input[type="password"] {
-    height: var(--input-height);
+    block-size: var(--input-height);
     margin: 0;
     padding-inline: var(--input-text-inline-padding);
     padding-block: 0;
@@ -1275,7 +1555,7 @@ input[type="password"] {
     /* padding-block: var(--input-text-block-padding); */
     border-radius: var(--input-border-radius);
     border: var(--input-border);
-    border-bottom: var(--input-border-dark);
+    border-block-end: var(--input-border-dark);
     background: var(--input-background);
     font-size: 1rem;
     color: var(--font-color);
@@ -1286,7 +1566,7 @@ input[type="password"] {
     &:disabled {
         color: var(--font-disabled-color);
         border: var(--input-disabled-border);
-        border-bottom: var(--input-disabled-border-dark);
+        border-block-end: var(--input-disabled-border-dark);
         background: var(--input-disabled-background);
     }
 }
@@ -1493,8 +1773,8 @@ input[type="radio"] {
     justify-content: center;
     /* Still broken in Safari TP 237, therefore uses `width` and `height` explicitly. */
     /* aspect-ratio: 1; */
-    width: var(--radiobutton-size);
-    height: var(--radiobutton-size);
+    inline-size: var(--radiobutton-size);
+    block-size: var(--radiobutton-size);
     margin: 0;
     padding: 0;
     border-radius: var(--radiobutton-border-radius);
@@ -1516,7 +1796,7 @@ input[type="radio"] {
         &::after {
             display: block;
             position: absolute;
-            width: var(--radiobutton-size);
+            inline-size: var(--radiobutton-size);
             aspect-ratio: 1;
             content: "";
         }
@@ -1745,7 +2025,7 @@ here work correctly.
 */
 input[type="search"] {
     --search-input-inline-padding: var(--9px) var(--3px);
-    height: var(--input-height);
+    block-size: var(--input-height);
     margin: 0;
     padding-inline: var(--search-input-inline-padding);
     padding-block: 0;
@@ -1753,7 +2033,7 @@ input[type="search"] {
     /* padding-block: var(--input-text-block-padding); */
     border-radius: var(--input-border-radius);
     border: var(--input-border);
-    border-bottom: var(--input-border-dark);
+    border-block-end: var(--input-border-dark);
     background: var(--input-background);
     font-size: 1rem;
     color: var(--font-color);
@@ -1764,7 +2044,7 @@ input[type="search"] {
     &:disabled {
         color: var(--font-disabled-color);
         border: var(--input-disabled-border);
-        border-bottom: var(--input-disabled-border-dark);
+        border-block-end: var(--input-disabled-border-dark);
         background: var(--input-disabled-background);
     }
 }
@@ -1783,12 +2063,12 @@ select {
     --select-button-disabled: url('data:image/svg+xml;utf8,<svg xmlns="http://www.w3.org/2000/svg" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><rect width="24" height="24" style="stroke: none; fill: hsl(216, 92%, 73%); stroke-width: 0px;" rx="7" ry="7"/><polyline points="7.5 9.5 12 5 16.5 9.5" style="stroke: hsl(0, 0%, 100%);"/><polyline points="7.5 14.5 12 19 16.5 14.5" style="stroke: hsl(0, 0%, 100%);"/></svg>');
     --select-button-active: url('data:image/svg+xml;utf8,<svg xmlns="http://www.w3.org/2000/svg" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><rect width="24" height="24" style="stroke: none; fill: hsl(216, 92%, 58%); stroke-width: 0px;" rx="7" ry="7"/><polyline points="7.5 9.5 12 5 16.5 9.5" style="stroke: hsl(0, 0%, 100%);"/><polyline points="7.5 14.5 12 19 16.5 14.5" style="stroke: hsl(0, 0%, 100%);"/></svg>');
     --select-hr-block-margin: 0.5rem;
-    height: var(--input-height);
+    block-size: var(--input-height);
     margin: 0;
     padding: 0;
     border-radius: var(--input-border-radius);
     border: var(--input-border);
-    border-bottom: var(--input-border-dark);
+    border-block-end: var(--input-border-dark);
     background: var(--input-background);
     font-size: 1rem;
     color: var(--font-color);
@@ -1799,11 +2079,11 @@ select {
     &:disabled {
         color: var(--font-disabled-color);
         border: var(--input-disabled-border);
-        border-bottom: var(--input-disabled-border-dark);
+        border-block-end: var(--input-disabled-border-dark);
         background: var(--input-disabled-background);
     }
     &[multiple] {
-        height: auto;
+        block-size: auto;
         padding: var(--select-multiple-padding);
         overflow: auto;
         scrollbar-width: thin;
@@ -1887,7 +2167,7 @@ select {
 [disabled] select {
     color: var(--font-disabled-color);
     border: var(--input-disabled-border);
-    border-bottom: var(--input-disabled-border-dark);
+    border-block-end: var(--input-disabled-border-dark);
     background: var(--input-disabled-background);
     &:not([multiple]) {
         background: var(--select-button-disabled), linear-gradient(to bottom, var(--input-background), var(--input-background));
@@ -1925,7 +2205,7 @@ input[type="datetime-local"],
 input[type="month"],
 input[type="time"],
 input[type="week"] {
-    height: var(--input-height);
+    block-size: var(--input-height);
     margin: 0;
     padding-inline: var(--input-text-inline-padding);
     padding-block: 0;
@@ -1933,7 +2213,7 @@ input[type="week"] {
     /* padding-block: var(--input-text-block-padding); */
     border-radius: var(--input-border-radius);
     border: var(--input-border);
-    border-bottom: var(--input-border-dark);
+    border-block-end: var(--input-border-dark);
     background: var(--input-background);
     font-size: 1rem;
     color: var(--font-color);
@@ -1944,7 +2224,7 @@ input[type="week"] {
     &:disabled {
         color: var(--font-disabled-color);
         border: var(--input-disabled-border);
-        border-bottom: var(--input-disabled-border-dark);
+        border-block-end: var(--input-disabled-border-dark);
         background: var(--input-disabled-background);
     }
 }
@@ -1965,7 +2245,7 @@ textarea {
     padding-block: var(--textarea-block-padding);
     border-radius: var(--textarea-border-radius);
     border: var(--input-border);
-    border-bottom: var(--input-border-dark);
+    border-block-end: var(--input-border-dark);
     background: var(--input-background-color);
     font-size: 1rem;
     color: var(--font-color);
@@ -1973,7 +2253,7 @@ textarea {
     &:disabled {
         color: var(--font-disabled-color);
         border: var(--input-disabled-border);
-        border-bottom: var(--input-disabled-border-dark);
+        border-block-end: var(--input-disabled-border-dark);
         background: var(--input-disabled-background);
     }
     &:autofill {
@@ -2026,7 +2306,7 @@ textarea {
 [disabled] textarea {
     color: var(--font-disabled-color);
     border: var(--input-disabled-border);
-    border-bottom: var(--input-disabled-border-dark);
+    border-block-end: var(--input-disabled-border-dark);
     background: var(--input-disabled-background);
     &:autofill {
         background-clip: text;
@@ -2050,7 +2330,7 @@ style for native DOM input elements. `Input.css` has to be included in order to 
 here work correctly.
 */
 input[type="text"] {
-    height: var(--input-height);
+    block-size: var(--input-height);
     margin: 0;
     padding-inline: var(--input-text-inline-padding);
     padding-block: 0;
@@ -2058,7 +2338,7 @@ input[type="text"] {
     /* padding-block: var(--input-text-block-padding); */
     border-radius: var(--input-border-radius);
     border: var(--input-border);
-    border-bottom: var(--input-border-dark);
+    border-block-end: var(--input-border-dark);
     background: var(--input-background);
     font-size: 1rem;
     color: var(--font-color);
@@ -2069,7 +2349,7 @@ input[type="text"] {
     &:disabled {
         color: var(--font-disabled-color);
         border: var(--input-disabled-border);
-        border-bottom: var(--input-disabled-border-dark);
+        border-block-end: var(--input-disabled-border-dark);
         background: var(--input-disabled-background);
     }
 }
@@ -2082,10 +2362,10 @@ input[type="text"] {
     --busy-overlay-backdrop-color: hsla(0 0% 0% / 0.1);
     --busy-overlay-size: 5rem;
     padding: 0;
-    width: 100%;
-    height: 100%;
-    max-width: initial;
-    max-height: initial;
+    inline-size: 100%;
+    block-size: 100%;
+    max-inline-size: initial;
+    max-block-size: initial;
     border: none;
     outline: none;
     background-color: var(--busy-overlay-backdrop-color);
@@ -2097,19 +2377,19 @@ input[type="text"] {
     }
     > .content {
         display: flex;
-        width: 100%;
-        height: 100%;
+        inline-size: 100%;
+        block-size: 100%;
         padding: 1rem;
         > .busy-indicator {
             display: block;
             margin: auto;
-            width: var(--busy-overlay-size);
-            height: var(--busy-overlay-size);
+            inline-size: var(--busy-overlay-size);
+            block-size: var(--busy-overlay-size);
             border-radius: 50%;
             border-style: solid;
             border-width: calc(var(--busy-overlay-size) / 10);
             border-color: var(--busy-overlay-color);
-            border-bottom-color: transparent;
+            border-block-end-color: transparent;
             animation: busy-indicator-rotate 1.25s linear infinite running;
         }
     }
@@ -2156,8 +2436,8 @@ input[type="text"] {
             /* Example for using a background image and hiding the text content
                if no icon font is used. */
             /*
-            width: 1rem;
-            height: 1rem;
+            inline-size: 1rem;
+            block-size: 1rem;
             font-size: 0;
             color: transparent;
             */
@@ -2211,8 +2491,8 @@ input[type="text"] {
             flex-shrink: 0;
             margin: 0;
             padding: 0;
-            width: var(--dc-disclose-button-size);
-            height: var(--dc-disclose-button-size);
+            inline-size: var(--dc-disclose-button-size);
+            block-size: var(--dc-disclose-button-size);
             appearance: none;
             border: none;
             font-size: 0;
@@ -2511,8 +2791,8 @@ input[type="text"] {
         line-height: 1;
     }
     > .lc-component {
-        width: 100%;
-        height: 100%;
+        inline-size: 100%;
+        block-size: 100%;
     }
     &.disabled,
     &:disabled,
@@ -2557,7 +2837,7 @@ input[type="text"] {
     &.p-top.a-center,
     &.p-bottom.a-center {
         > .lc-label {
-            width: fit-content;
+            inline-size: fit-content;
             inset-inline-start: 0;
             inset-inline-end: 0;
             margin-inline-start: auto;
@@ -2602,8 +2882,6 @@ input[type="text"] {
         padding-inline: 1rem 1.5rem;
         > .lc-label {
             inset-block-end: -0.5rem;
-            /* Workaround for behavior in Gecko. */
-            width: unset;
         }
         /* > .lc-component {
             margin-inline-end: 0.5rem;
@@ -2628,7 +2906,8 @@ input[type="text"] {
     &.p-start.a-center,
     &.p-end.a-center {
         > .lc-label {
-            height: fit-content;
+            /* Not `block-size` because of `writing-mode` `vertical-lr` or `vertical-rl`. */
+            inline-size: fit-content;
             inset-inline-start: 0;
             inset-inline-end: 0;
             margin-inline-start: auto;
@@ -2678,7 +2957,7 @@ input[type="text"] {
 .labeled-number-input,
 .vts-labeled-number-input {
     > .lc-component {
-        width: 4.5rem;
+        inline-size: 4.5rem;
     }
 }
 /* #endregion */
@@ -2770,10 +3049,10 @@ input[type="text"] {
      */
     position: relative;
     /*
-     * !! Some height must be set, whether here or from outside. In many cases this value has to
-     * be adapted to the layout of the element containing the scroll container.
+     * !! Some height/block-size must be set, whether here or from outside. In many cases this value
+     * has to be adapted to the layout of the element containing the scroll container.
      */
-    height: 100%;
+    block-size: 100%;
     margin: 0;
     padding: 0;
     /* Native scroll bars on/off. */
@@ -2789,10 +3068,7 @@ input[type="text"] {
     }
     > .content {
         position: absolute;
-        top: 0;
-        right: 0;
-        bottom: 0;
-        left: 0;
+        inset: 0;
         overflow-x: hidden;
         overflow-y: hidden;
     }
@@ -2819,17 +3095,17 @@ input[type="text"] {
     }
     > .h-bar-overlay {
         inset-block-start: calc(100% - var(--scrollbar-size) - var(--scrollbar-thumb-gap));
-        height: 0;
+        block-size: 0;
     }
     &.v-off > .h-bar-overlay {
-        width: 100%;
+        inline-size: 100%;
     }
     > .v-bar-overlay {
         inset-inline-start: calc(100% - var(--scrollbar-size) - var(--scrollbar-thumb-gap));
-        width: 0;
+        inline-size: 0;
     }
     &.h-off > .v-bar-overlay {
-        height: 100%;
+        block-size: 100%;
     }
     > .h-bar-overlay:hover,
     > .v-bar-overlay:hover,
@@ -2844,12 +3120,12 @@ input[type="text"] {
         /* border-radius: var(--scrollbar-border-radius); */
     }
     > .h-bar-overlay > .h-bar {
-        width: 100%;
-        height: var(--scrollbar-size);
+        inline-size: 100%;
+        block-size: var(--scrollbar-size);
     }
     > .v-bar-overlay > .v-bar {
-        height: 100%;
-        width: var(--scrollbar-size);
+        block-size: 100%;
+        inline-size: var(--scrollbar-size);
     }
     > .h-bar-overlay > .h-bar:hover,
     > .v-bar-overlay > .v-bar:hover {
@@ -2870,32 +3146,33 @@ input[type="text"] {
     }
     > .h-bar-overlay > .h-bar > .h-bar-thumb {
         will-change: width, left, inset-inline-start, right, inset-inline-end;
-        width: 100%;
-        height: 100%;
-        min-width: var(--scrollbar-thumb-min-size);
+        inline-size: 100%;
+        block-size: 100%;
+        min-inline-size: var(--scrollbar-thumb-min-size);
         background-color: var(--scrollbar-thumb-color);
     }
     > .h-bar-overlay > .h-bar:hover > .h-bar-thumb {
         inset-block-start: calc(-1 * var(--1px));
-        height: calc(100% + var(--2px));
+        block-size: calc(100% + var(--2px));
     }
     > .v-bar-overlay > .v-bar > .v-bar-thumb {
         will-change: height, top, inset-block-start, bottom, inset-block-end;
-        width: 100%;
-        height: 100%;
-        min-height: var(--scrollbar-thumb-min-size);
+        inline-size: 100%;
+        block-size: 100%;
+        min-block-size: var(--scrollbar-thumb-min-size);
         background-color: var(--scrollbar-thumb-color);
     }
     > .v-bar-overlay > .v-bar:hover > .v-bar-thumb {
         inset-inline-start: calc(-1 * var(--1px));
-        width: calc(100% + var(--2px));
+        inline-size: calc(100% + var(--2px));
     }
 }
 /* #endregion */
 
 /* #region ../../themes/vts/Splitter.css */
 /**
- * __Important note:__ The implementation of the splitter component is partially bound to this CSS.
+ * __Important notes:__
+ * - The implementation of the splitter component is partially bound to this CSS.
  * - It is assumed that `margin`, `padding` and `border-width` of the elements `start` and `end` are
  *   always `0`! Any design that relies on margins, paddings or border styles for the _content_ of
  *   the splitter must therefore only be done by designing the parts _contained_ in `start`/`end`.
@@ -2903,8 +3180,9 @@ input[type="text"] {
  *   mandatory since the splitter listens for the end of them and then sets/removes class names. If
  *   collapsing/uncollapsing has to be done without animations, simply set
  *   `--splitter-collapse-duration` to `0`.
- * - The variables `--splitter-collapsed-start-size` and `--splitter-collapsed-end-size` are used in
- *   the code of the splitter component, therefore these variables must not be removed or renamed.
+ * - The variables `--splitter-collapsed-start-size` and `--splitter-collapsed-end-size` are set and
+ *   used in the code of the splitter component, therefore these variables must not be removed or
+ *   renamed!
  */
 .splitter,
 .vts-splitter {
@@ -2960,8 +3238,8 @@ input[type="text"] {
             border-inline-end: var(--splitter-handle-bleed-border);
             cursor: col-resize;
             > div {
-                width: var(--splitter-handle-size);
-                height: 100%;
+                inline-size: var(--splitter-handle-size);
+                block-size: 100%;
                 cursor: col-resize;
             }
         }
@@ -2969,7 +3247,7 @@ input[type="text"] {
         /* #region Collapse start */
         &.start-collapsing > .start,
         &.start-uncollapsing > .start {
-            min-width: 0 !important;
+            min-inline-size: 0 !important;
             overflow-x: hidden;
         }
         &.start-collapsing.active-area-start {
@@ -2997,7 +3275,7 @@ input[type="text"] {
         &.end-collapsing,
         &.end-uncollapsing {
             > .end {
-                min-width: 0 !important;
+                min-inline-size: 0 !important;
                 overflow-x: hidden;
             }
         }
@@ -3027,20 +3305,20 @@ input[type="text"] {
          */
         &.start-collapsed {
             > .start {
-                min-width: var(--splitter-collapsed-start-size) !important;
-                width: var(--splitter-collapsed-start-size) !important;
+                min-inline-size: var(--splitter-collapsed-start-size) !important;
+                inline-size: var(--splitter-collapsed-start-size) !important;
             }
             > .end {
-                width: calc(100% - var(--splitter-collapsed-start-size)) !important;
+                inline-size: calc(100% - var(--splitter-collapsed-start-size)) !important;
             }
         }
         &.end-collapsed {
             > .start {
-                width: calc(100% - var(--splitter-collapsed-end-size)) !important;
+                inline-size: calc(100% - var(--splitter-collapsed-end-size)) !important;
             }
             > .end {
-                min-width: var(--splitter-collapsed-end-size) !important;
-                width: var(--splitter-collapsed-end-size) !important;
+                min-inline-size: var(--splitter-collapsed-end-size) !important;
+                inline-size: var(--splitter-collapsed-end-size) !important;
             }
         }
         /* #endregion */
@@ -3054,8 +3332,8 @@ input[type="text"] {
             border-block-end: var(--splitter-handle-bleed-border);
             cursor: row-resize;
             > div {
-                width: 100%;
-                height: var(--splitter-handle-size);
+                inline-size: 100%;
+                block-size: var(--splitter-handle-size);
                 cursor: row-resize;
             }
         }
@@ -3063,7 +3341,7 @@ input[type="text"] {
         /* #region Collapse start */
         &.start-collapsing > .start,
         &.start-uncollapsing > .start {
-            min-height: 0 !important;
+            min-block-size: 0 !important;
             overflow-y: hidden;
         }
         &.start-collapsing.active-area-start {
@@ -3091,7 +3369,7 @@ input[type="text"] {
         &.end-collapsing,
         &.end-uncollapsing {
             > .end {
-                min-height: 0 !important;
+                min-block-size: 0 !important;
                 overflow-y: hidden;
             }
         }
@@ -3122,21 +3400,21 @@ input[type="text"] {
         &.start-collapsed {
             > .start {
                 /* display: none; */
-                min-height: var(--splitter-collapsed-start-size) !important;
-                height: var(--splitter-collapsed-start-size) !important;
+                min-block-size: var(--splitter-collapsed-start-size) !important;
+                block-size: var(--splitter-collapsed-start-size) !important;
             }
             > .end {
-                height: calc(100% - var(--splitter-collapsed-start-size)) !important;
+                block-size: calc(100% - var(--splitter-collapsed-start-size)) !important;
             }
         }
         &.end-collapsed {
             > .start {
-                height: calc(100% - var(--splitter-collapsed-end-size)) !important;
+                block-size: calc(100% - var(--splitter-collapsed-end-size)) !important;
             }
             > .end {
                 /* display: none; */
-                min-height: var(--splitter-collapsed-end-size) !important;
-                height: var(--splitter-collapsed-end-size) !important;
+                min-block-size: var(--splitter-collapsed-end-size) !important;
+                block-size: var(--splitter-collapsed-end-size) !important;
             }
         }
         /* #endregion */
@@ -3170,42 +3448,42 @@ input[type="text"] {
 }
 @keyframes hsplitter-to-0 {
     to {
-        width: var(--splitter-collapsed-start-size);
+        inline-size: var(--splitter-collapsed-start-size);
     }
 }
 @keyframes hsplitter-to-100 {
     to {
-        width: calc(100% - var(--splitter-collapsed-end-size));
+        inline-size: calc(100% - var(--splitter-collapsed-end-size));
     }
 }
 @keyframes hsplitter-from-0-to-previous {
     from {
-        width: var(--splitter-collapsed-start-size);
+        inline-size: var(--splitter-collapsed-start-size);
     }
 }
 @keyframes hsplitter-from-100-to-previous {
     from {
-        width: calc(100% - var(--splitter-collapsed-end-size));
+        inline-size: calc(100% - var(--splitter-collapsed-end-size));
     }
 }
 @keyframes vsplitter-to-0 {
     to {
-        height: var(--splitter-collapsed-start-size);
+        block-size: var(--splitter-collapsed-start-size);
     }
 }
 @keyframes vsplitter-to-100 {
     to {
-        height: calc(100% - var(--splitter-collapsed-end-size));
+        block-size: calc(100% - var(--splitter-collapsed-end-size));
     }
 }
 @keyframes vsplitter-from-0-to-previous {
     from {
-        height: var(--splitter-collapsed-start-size);
+        block-size: var(--splitter-collapsed-start-size);
     }
 }
 @keyframes vsplitter-from-100-to-previous {
     from {
-        height: calc(100% - var(--splitter-collapsed-end-size));
+        block-size: calc(100% - var(--splitter-collapsed-end-size));
     }
 }
 /* #endregion */
@@ -3232,8 +3510,8 @@ input[type="text"] {
         &.hidden {
             visibility: hidden;
         }
-        width: 1.5rem;
-        height: 1.5rem;
+        inline-size: 1.5rem;
+        block-size: 1.5rem;
         background-color: transparent;
         border: none;
         background-repeat: no-repeat;
@@ -3383,8 +3661,8 @@ input[type="text"] {
     --throbber-track-color-disabled: color-mix(in srgb, var(--color-primary-light) 10%, transparent);
     --throbber-stroke-width: 15%;
     --throbber-animation: throbber-rotate360 1.25s linear infinite running;
-    /* `width` must be set explicitly on individual throbbers. */
-    /* width: <value>; */
+    /* `width`/`inline-size` must be set explicitly on individual throbbers. */
+    /* inline-size: <value>; */
     aspect-ratio: 1;
     margin: 0;
     padding: 0;
@@ -3395,7 +3673,7 @@ input[type="text"] {
     /* `border-width` must be set explicitly on individual throbbers. A visually appealing value is
        `calc(<width> / 10)`. */
     /* border-width: <value>; */
-    border-bottom-color: transparent;
+    border-block-end-color: transparent;
     /* border-left-color: transparent; */
     visibility: hidden;
     &.active {
@@ -3457,24 +3735,25 @@ input[type="text"] {
                 &:not(:focus-visible) {
                     border-radius: 0;
                 }
-                border-right: none;
+            }
+            &:not(:first-child) {
+                margin-inline-start: calc(-1 * var(--btn-border-width));
             }
             &:first-child:not(:only-child) {
                 &:not(:focus-visible) {
-                    border-top-right-radius: 0;
-                    border-bottom-right-radius: 0;
+                    border-start-end-radius: 0;
+                    border-end-end-radius: 0;
                 }
-                border-right: none;
             }
             &:last-child:not(:only-child) {
                 &:not(:focus-visible) {
-                    border-top-left-radius: 0;
-                    border-bottom-left-radius: 0;
+                    border-start-start-radius: 0;
+                    border-end-start-radius: 0;
                 }
             }
         }
         > button {
-            height: auto;
+            block-size: auto;
         }
     }
     &.vertical {
@@ -3484,19 +3763,20 @@ input[type="text"] {
                 &:not(:focus-visible) {
                     border-radius: 0;
                 }
-                border-bottom: none;
+            }
+            &:not(:first-child) {
+                margin-block-start: calc(-1 * var(--btn-border-width));
             }
             &:first-child:not(:only-child) {
                 &:not(:focus-visible) {
-                    border-bottom-left-radius: 0;
-                    border-bottom-right-radius: 0;
+                    border-end-start-radius: 0;
+                    border-end-end-radius: 0;
                 }
-                border-bottom: none;
             }
             &:last-child:not(:only-child) {
                 &:not(:focus-visible) {
-                    border-top-left-radius: 0;
-                    border-top-right-radius: 0;
+                    border-start-start-radius: 0;
+                    border-start-end-radius: 0;
                 }
             }
         }
@@ -3535,15 +3815,15 @@ input[type="text"] {
 
 /* #region ../src/style/default/examples/BaseExample.css */
 .example {
-    /* width: 100%;
-    height: 100%; */
+    /* inline-size: 100%;
+    block-size: 100%; */
     > .content {
         > .example-content {
             display: flex;
             flex-direction: column;
             margin-inline: auto;
-            max-width: 60rem;
-            min-width: 30rem;
+            max-inline-size: 60rem;
+            min-inline-size: 30rem;
             > .md {
                 h2 {
                     margin-block-start: 0;
@@ -3585,7 +3865,7 @@ input[type="text"] {
                         }
                         position: sticky;
                         inset-block-start: -1.5rem;
-                        left: 100%;
+                        margin-inline-start: auto;
                         line-height: normal;
                         z-index: 1;
                         opacity: 0;
@@ -3620,17 +3900,10 @@ input[type="text"] {
                     flex-direction: row;
                     align-items: center;
                     gap: 1rem;
-                    top: 0;
-                    &:dir(ltr) {
-                        right: 0;
-                        border-top-right-radius: var(--border-radius-large);
-                        border-bottom-left-radius: var(--border-radius-large);
-                    }
-                    &:dir(rtl) {
-                        left: 0;
-                        border-top-left-radius: var(--border-radius-large);
-                        border-bottom-right-radius: var(--border-radius-large);
-                    }
+                    inset-block-start: 0;
+                    inset-inline-end: 0;
+                    border-start-end-radius: var(--border-radius-large);
+                    border-end-start-radius: var(--border-radius-large);
                     padding: var(--base-size-half) var(--base-size);
                     background: var(--panel-background-color-light);
                     > * {
@@ -3644,7 +3917,7 @@ input[type="text"] {
                     background: white;
                 }
                 > div:has(hr) {
-                    /* width: 100%; */
+                    /* inline-size: 100%; */
                 }
             }
             > .example-properties {
@@ -3660,10 +3933,10 @@ input[type="text"] {
                 > .labeled-number-input,
                 > .labeled-select {
                     > .lc-label {
-                        width: 9rem;
+                        inline-size: 9rem;
                     }
                     > .lc-component {
-                        width: 9rem;
+                        inline-size: 9rem;
                     }
                 }
             }
@@ -3678,13 +3951,12 @@ input[type="text"] {
     .vts-button-group {
         .icon-button,
         .vts-icon-button {
-            width: 2.5rem;
-            height: auto;
-            aspect-ratio: 1;
-            > .start,
-            > .end {
+            inline-size: 2rem;
+            block-size: auto;
+            > .start {
+                /* Uses the 'Material Icons' font from Google. */
                 font-family: "MaterialIconsRounded";
-                font-size: 1.8rem;
+                font-size: 1.5rem;
                 /* line-height: 0; */
             }
         }
@@ -3702,8 +3974,8 @@ input[type="text"] {
         }
         .dc-container {
             display: flex;
-            width: 30rem;
-            height: 19.5rem;
+            inline-size: 30rem;
+            block-size: 19.5rem;
             &:has(> .disclosure-container.top-start),
             &:has(> .disclosure-container.top-end) {
                 flex-direction: column;
@@ -3722,8 +3994,8 @@ input[type="text"] {
             }
             > .disclosure-container {
                 > .header-container > .disclose.icon-button.custom-design {
-                    width: 1.4rem;
-                    height: 1.4rem;
+                    inline-size: 1.4rem;
+                    block-size: 1.4rem;
                     border-radius: 50%;
                     font-family: monospace;
                     font-size: 1rem;
@@ -3732,8 +4004,8 @@ input[type="text"] {
                     background: var(--color-primary);
                     clip-path: none;
                     > .phrase {
-                        width: 100%;
-                        height: 100%;
+                        inline-size: 100%;
+                        block-size: 100%;
                         display: flex;
                         align-items: center;
                         justify-content: center;
@@ -3761,14 +4033,14 @@ input[type="text"] {
         display: flex;
         flex-direction: row;
         align-items: center;
-        min-height: 8rem;
+        min-block-size: 8rem;
         padding: var(--base-size);
         .icon-button + .icon-button {
             margin-inline-start: 1rem;
         }
         .icon-button {
             &.vertical {
-                height: auto;
+                block-size: auto;
                 padding-block: var(--3px);
                 /* align-self: center; */
                 &.single-icon {
@@ -3787,8 +4059,8 @@ input[type="text"] {
                 color: transparent;
                 &:not(.empty) {
                     /* Make room for icons. */
-                    width: 1.2rem;
-                    /* height: 1.2rem; */
+                    inline-size: 1.2rem;
+                    /* block-size: 1.2rem; */
                     aspect-ratio: 1;
                 }
             }
@@ -3899,11 +4171,19 @@ input[type="text"] {
                 margin: 0;
                 > li {
                     > button.regular {
-                        width: 5rem;
+                        inline-size: 5rem;
                     }
                 }
             }
         }
+    }
+}
+/* #endregion */
+
+/* #region ../src/style/default/examples/TooltipsEx.css */
+.my-ttc {
+    ul {
+        padding-inline-start: 2rem;
     }
 }
 /* #endregion */
@@ -3954,7 +4234,7 @@ input[type="text"] {
             > div {
                 > .temporal-input-type {
                     display: inline-block;
-                    width: 18rem;
+                    inline-size: 18rem;
                 }
             }
         }
@@ -3988,7 +4268,7 @@ input[type="text"] {
         .disclose {
             /* &::before {
                 display: inline-block;
-                width: 0.7rem;
+                inline-size: 0.7rem;
                 aspect-ratio: 1;
                 border-inline-end: 2px solid gray;
                 content: "";
@@ -4003,11 +4283,11 @@ input[type="text"] {
     > .header-container * {
         cursor: pointer;
     }
-    /* Fixes a problem with `position: sticky;` and `top: 0;` in WebKit (see below). */
+    /* Fixes a problem with `position: sticky;` and `inset-block-start: 0;` in WebKit (see below). */
     transform: translate(0);
     > .header-container {
         position: sticky;
-        top: 0;
+        inset-block-start: 0;
         padding-block-start: var(--base-size-half);
         padding-block-end: var(--base-size-half);
         z-index: 10;
@@ -4024,7 +4304,7 @@ input[type="text"] {
             }
         }
         > .header-content {
-            width: 100%;
+            inline-size: 100%;
             padding-inline: var(--base-size-quarter);
             .header-text {
                 font-size: smaller;
@@ -4050,8 +4330,8 @@ input[type="text"] {
 
 /* #region ../src/style/default/components/ExampleContainer.css */
 .example-container {
-    width: 100%;
-    height: 100%;
+    inline-size: 100%;
+    block-size: 100%;
     .scroll-container {
         > .content {
             padding: calc(2 * var(--base-size));
@@ -4065,9 +4345,9 @@ input[type="text"] {
     flex-grow: 1;
     flex-shrink: 0;
     > .splitter {
-        height: 100%;
+        block-size: 100%;
         > .start {
-            width: 18rem;
+            inline-size: 18rem;
             background-color: var(--panel-background-color-light);
         }
     }

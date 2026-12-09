@@ -186,6 +186,46 @@ var Orientation;
     Orientation[Orientation["ARIA_HORIZONTAL"] = 3] = "ARIA_HORIZONTAL";
     Orientation[Orientation["ARIA_VERTICAL"] = 4] = "ARIA_VERTICAL";
 })(Orientation || (Orientation = {}));
+/**
+ * All possible _initial_ tooltip positions. The comments below always refer to a position relative
+ * to the owner component. All positions denote a _logical_ position, that means that they depend on
+ * the LTR/RTL direction of the owner. `END_START` means, for example, that the tooltip is placed on
+ * the _right_ side of the owner if the current direction is LTR while with an RTL direction the
+ * tooltip would be placed on the owner's _left_ side (top-aligned with in both cases). For the
+ * horizontal positions (`START_...`, `END_...`) the second value means the vertical alignment:
+ * `..._START` means top-aligned, `..._END` means bottom-aligned and `..._CENTER` means vertically
+ * centered. The enum values here are intentionally strings; this is so that the values can be used
+ * as names for CSS marker classes.
+ */
+var TooltipPosition;
+(function (TooltipPosition) {
+    /** Default position, intended to be optically equivalent to `BOTTOM_START`. */
+    TooltipPosition["DEFAULT"] = "";
+    /** Above, inline-start aligned. */
+    TooltipPosition["TOP_START"] = "tt-top-start";
+    /** Above, horizontally centered. */
+    TooltipPosition["TOP_CENTER"] = "tt-top-center";
+    /** Above, inline-end aligned. */
+    TooltipPosition["TOP_END"] = "tt-top-end";
+    /** At the end, top-aligned. */
+    TooltipPosition["END_START"] = "tt-end-start";
+    /** At the end, vertically centered. */
+    TooltipPosition["END_CENTER"] = "tt-end-center";
+    /** At the end, bottom-aligned. */
+    TooltipPosition["END_END"] = "tt-end-end";
+    /** Below, inline-end aligned. */
+    TooltipPosition["BOTTOM_END"] = "tt-bottom-end";
+    /** Below, horizontally centered. */
+    TooltipPosition["BOTTOM_CENTER"] = "tt-bottom-center";
+    /** Below, inline-start aligned. */
+    TooltipPosition["BOTTOM_START"] = "tt-bottom-start";
+    /** At the start, bottom-aligned. */
+    TooltipPosition["START_END"] = "tt-start-end";
+    /** At the start, vertically centered. */
+    TooltipPosition["START_CENTER"] = "tt-start-center";
+    /** At the start, top-aligned. */
+    TooltipPosition["START_START"] = "tt-start-start";
+})(TooltipPosition || (TooltipPosition = {}));
 // #endregion
 //////////////////////////////
 
@@ -401,7 +441,8 @@ const tabbableElementsSelector = [
  * returns many elements. Therefore, this function should only be used in sub sections of an app
  * like in a dialog or in panels which require tab key trapping.
  * @param elem The HTML element within which the tab key cycle is to be applied.
- * @param ev The keyboard event that triggered the tab key cycle.
+ * @param ev The keyboard event that triggered the tab key cycle. If the event's default action has
+ * already been prevented, the function will return immediately.
  * @param preventPropagation If `true`, the event propagation will be stopped when the tab key cycle
  * is applied. Default: `true`.
  * @param selector A CSS selector that selects all tabbable elements within `elem`.\
@@ -411,15 +452,18 @@ const tabbableElementsSelector = [
  * @todo Improve the implementation to cover more cases of tabbable elements.
  */
 function tabKeyFocusCycle(elem, ev, preventPropagation = true, selector = tabbableElementsSelector) {
+    if (ev.defaultPrevented) {
+        return;
+    }
     const tabbableElements = Array.from(elem.querySelectorAll(selector))
         .filter(e => {
         return e instanceof HTMLElement
             && !e.classList.contains("disabled")
             && !e.disabled
-            && !e.hidden
             && !e.inert
-            && e.style.display !== "none"
-            && e.style.visibility !== "hidden"
+            && !e.hidden
+            && e.ownerDocument.defaultView?.getComputedStyle(e).visibility !== "hidden"
+            && e.ownerDocument.defaultView?.getComputedStyle(e).display !== "none"
             && (e.hasAttribute("contenteditable") ? ["", "true"].includes(e.contentEditable.trim().toLowerCase()) : true);
     });
     const firstTabbableElement = tabbableElements[0];
@@ -964,7 +1008,7 @@ class ANodeComponent extends AComponent {
      *   as early as possible.
      * - A component must not remove itself from its parent within `dispose()` since this may lead
      *   lead to problems if a component with child components tries to dispose of its children.
-     * - __Important:__ The expected behaviour of a component with child components is that it also
+     * - __Important:__ The expected behavior of a component with child components is that it also
      *   removes and disposes of all its children when calling `dispose()` on it! Normally this
      *   doesn't have to be implemented for Components that inherit from
      *   `AElementComponentWithChildren` since the implementation of `dispose()` there already does
@@ -1043,6 +1087,16 @@ class ANodeComponent extends AComponent {
         }
     }
 }
+/**
+ * 'Private' helper class for creating DOM text node components without relying on a similar
+ * component available elsewhere (e.g. `Text` class exported from `@vanilla-ts/dom/Text.ts`).
+ */
+let Text$1 = class Text extends ANodeComponent {
+    constructor(text) {
+        super();
+        this._dom = document.createTextNode(text ?? "");
+    }
+};
 /**
  * Implementation of `IGlobalDOMAttributes<T>`. Currently these attributes are added as mixins to
  * `AElementComponent` to avoid getting that class really big.
@@ -1377,6 +1431,10 @@ class AGlobalDOMAttributes extends ANodeComponent {
         return this;
     }
 }
+/** Symbol name for the function that notifies internally on document-connection/-disconnection. */
+const Tooltip_SyncSubTree = Symbol("Tooltip_SyncSubTree");
+/** Symbol property key for the DOM element that holds all tooltip elements/components. */
+const Tooltip_Container = Symbol("Tooltip_Container");
 /**
  * Abstract base implementation of all HTML element based components.
  * @see {@link IElementComponent}
@@ -1389,6 +1447,26 @@ class AElementComponent extends ANodeComponent {
     /** @see Instance property {@link AElementComponent.DefaultCSSClassName}. */
     static get DefaultCSSClassName() {
         return this["__ccn__" + this.name] ?? (this["__ccn__" + this.name] = toKebabCase(this.name)); // eslint-disable-line @typescript-eslint/no-unsafe-return
+    }
+    /**
+     * Default position used when neither the component nor its CSS specifies a tooltip position.
+     * Changes apply the next time a tooltip opens.
+     */
+    static DefaultTooltipPosition = TooltipPosition.DEFAULT;
+    static #tooltipDelays = { Show: 500, Hide: 100 }; // eslint-disable-line jsdoc/require-jsdoc
+    /**
+     * Get/set the current default delays in ms before a tooltip is displayed/hidden. `Show`/`Hide`
+     * are set to `0` if assigned a negative value. The getter returns a copy, modifying it does
+     * nothing. The initial default value for `Show` is `500`, for `Hide` it is `100`. The delays
+     * are applied, if tooltips are set on a component instance.
+     */
+    static get TooltipDelays() {
+        return { ...this.#tooltipDelays };
+    }
+    /** @inheritdoc */
+    static set TooltipDelays(v) {
+        v.Show !== undefined && (this.#tooltipDelays.Show = Math.max(v.Show, 0));
+        v.Hide !== undefined && (this.#tooltipDelays.Hide = Math.max(v.Hide, 0));
     }
     /** The internal flag holding the disabled state of the element. */
     _disabled = false;
@@ -1407,6 +1485,10 @@ class AElementComponent extends ANodeComponent {
     _hidden = false;
     /** The last state of `this._dom.style.visibility`. */
     prevStyleVisibility;
+    /** Container for tooltip elements. */
+    [Tooltip_Container];
+    /** The initial preferred position of a tooltip. */
+    _tooltipPosition = TooltipPosition.DEFAULT;
     /** @inheritdoc */
     ComponentType = ComponentType.ELEMENT;
     /**
@@ -1594,9 +1676,11 @@ class AElementComponent extends ANodeComponent {
                 this.prevStyleDisplay = this._dom.style.display;
                 this._dom.style.display = "none";
                 // Setting `data-invisible` is unbearably slow in WebKit? Therefore it's prefixed
-                // with `c-`.
+                // with `c-` (`c` for "component").
                 this._dom.setAttribute("data-c-invisible", "");
                 this._dom.setAttribute("aria-hidden", "true");
+                this.hideTooltip();
+                TooltipContainer.hideForOwners(this._dom, true);
             }
         }
         return this;
@@ -1620,6 +1704,7 @@ class AElementComponent extends ANodeComponent {
                 // it's also prefixed with `c-` (see `visible()`).
                 this._dom.setAttribute("data-c-hidden", "");
                 this._dom.setAttribute("aria-hidden", "true");
+                TooltipContainer.hideForOwners(this._dom, true);
             }
             else {
                 this._dom.style.visibility = this.prevStyleVisibility;
@@ -1676,6 +1761,156 @@ class AElementComponent extends ANodeComponent {
         }
         return this;
     }
+    /**
+     * Recursively synchronize the current tooltip attachment throughout the known component
+     * sub-tree. This also handles/includes the mixed-in `AChildren` implementation.
+     * @param visited Components already processed during this notification.
+     * @internal
+     */
+    [Tooltip_SyncSubTree](visited = new Set()) {
+        if (this.Disposed || visited.has(this)) {
+            return;
+        }
+        visited.add(this);
+        const container = this[Tooltip_Container];
+        if (container) {
+            container.sync();
+            container[Tooltip_SyncSubTree](visited);
+        }
+        /** Children maintained by the `AChildren` mixin (if any). */
+        const children = this[IChildren_Children]; // eslint-disable-line jsdoc/require-jsdoc
+        for (const child of children ?? []) {
+            if (child instanceof AElementComponent) {
+                child[Tooltip_SyncSubTree](visited);
+            }
+        }
+    }
+    /**
+     * Synchronize tooltip attachments after changing their connection to the DOM (`isConnected`)
+     * without using the `mount` / `unmount` hooks. Components that insert or remove their own DOM
+     * directly also must call `syncTooltipAttachments()` after doing so. Dialogs must also call it
+     * after opening or closing their native dialog element.
+     */
+    syncTooltipAttachments() {
+        this[Tooltip_SyncSubTree]();
+    }
+    /** @inheritdoc */
+    get TooltipPosition() {
+        return this._tooltipPosition;
+    }
+    /** @inheritdoc */
+    set TooltipPosition(v) {
+        this.tooltipPosition(v);
+    }
+    /** @inheritdoc */
+    tooltipPosition(v) {
+        if (v !== this._tooltipPosition) {
+            this._tooltipPosition = v;
+            this[Tooltip_Container]?.position(v);
+        }
+        return this;
+    }
+    /** @inheritdoc */
+    get Tooltip() {
+        return this[Tooltip_Container]?.Children;
+    }
+    /** @inheritdoc */
+    set Tooltip(tooltip) {
+        Array.isArray(tooltip)
+            ? this.tooltip(...tooltip)
+            : tooltip === undefined
+                ? this.tooltip()
+                : this.tooltip(tooltip);
+    }
+    /** @inheritdoc */
+    tooltip(...tooltip) {
+        if (tooltip.length === 0) {
+            const container = this[Tooltip_Container];
+            if (container) {
+                const descriptions = new Set(this.attr("aria-describedby")?.split(/\s+/).filter(Boolean) ?? []);
+                descriptions.delete(container.DOM.id);
+                this.attrib("aria-describedby", descriptions.size > 0 ? [...descriptions].join(" ") : null);
+                container.dispose();
+                this[Tooltip_Container] = undefined;
+            }
+        }
+        else {
+            const container = this[Tooltip_Container] ??= new TooltipContainer(this._dom, this._tooltipPosition)
+                .id(cid())
+                .addClass("__tooltip__")
+                .role("tooltip")
+                .popover("hint");
+            container
+                .clear()
+                .append(...tooltip.map(e => typeof e === "string" ? (e !== "" ? new Text$1(e) : undefined) : e));
+            const descriptions = new Set(this.attr("aria-describedby")?.split(/\s+/).filter(Boolean) ?? []);
+            descriptions.add(container.DOM.id);
+            this.attrib("aria-describedby", [...descriptions].join(" "));
+            container.sync();
+            container[Tooltip_SyncSubTree]();
+        }
+        return this;
+    }
+    /** @inheritdoc */
+    get TooltipShowing() {
+        return (this[Tooltip_Container]?.DOM.matches(":popover-open") ?? false) && this.DOM.checkVisibility({ visibilityProperty: true }); // eslint-disable-line jsdoc/require-jsdoc
+    }
+    /** @inheritdoc */
+    get TooltipDelays() {
+        return { ...(this[Tooltip_Container]?.Delays ?? AElementComponent.TooltipDelays) };
+    }
+    /** @inheritdoc */
+    set TooltipDelays(v) {
+        this.tooltipDelays(v);
+    }
+    /** @inheritdoc */
+    tooltipDelays(v) {
+        this[Tooltip_Container]?.delays(v);
+        return this;
+    }
+    /**
+     * Returns the current internal tooltip container component or `undefined`, if there are no
+     * tooltips set (i.e. `<instance>.Tooltip.length === 0`). This is supported only for a few use
+     * cases like custom styling of individual tooltip containers, inspecting tooltip children,
+     * removing children with `remove()` (if they have to be reused) or for designing custom
+     * components. Using the container for other purposes is technically possible but not supported,
+     * as this may lead to problems that have not been covered.
+     * @returns The current internal tooltip container component (if any).
+     */
+    get TooltipContainer() {
+        return this[Tooltip_Container];
+    }
+    /**
+     * Provides access to the current internal tooltip container component or `undefined`, if there
+     * are no tooltips set (i.e. `<instance>.Tooltip.length === 0`). This is supported only for a
+     * few use cases: custom styling of individual tooltip containers and removing tooltip children
+     * with `remove()` (if they absolutely have to be reused). Using the container for any other
+     * purpose is technically possible but not supported, as this may lead to problems that have not
+     * been covered.
+     * @param cb A callback which gets passed the internal tooltip container, if any.
+     * @returns This instance.
+     */
+    tooltipContainer(cb) {
+        cb(this[Tooltip_Container]);
+        return this;
+    }
+    /** @inheritdoc */
+    showTooltip() {
+        this[Tooltip_Container]?.show();
+        return this;
+    }
+    /** @inheritdoc */
+    hideTooltip() {
+        this[Tooltip_Container]?.hide();
+        return this;
+    }
+    /**
+     * Close open tooltips whose owners are in the given DOM subtree.
+     * @param root The root of the subtree to close tooltips in.
+     */
+    hideOpenTooltipsIn(root) {
+        TooltipContainer.hideForOwners(root, false);
+    }
     /** @inheritdoc */
     focus(options) {
         this.Disabled || this._dom.focus(options);
@@ -1690,11 +1925,22 @@ class AElementComponent extends ANodeComponent {
     onDidUnmount() {
         this._parentDisabled && this.parentDisabled(false);
         super.onDidUnmount();
+        this[Tooltip_SyncSubTree]();
     }
     /** @inheritdoc */
     onBeforeMount(parent) {
         super.onBeforeMount(parent);
         (parent.Disabled || parent.ParentDisabled) && this.parentDisabled(true);
+    }
+    /** @inheritdoc */
+    onDidMount(parent) {
+        super.onDidMount(parent);
+        this[Tooltip_SyncSubTree]();
+    }
+    /** @inheritdoc */
+    dispose() {
+        this.tooltip();
+        super.dispose();
     }
 }
 /**
@@ -2174,18 +2420,7 @@ class AChildren extends ANodeComponent {
  * Abstract base implementation of a component, *that does allow* adding child components.
  */
 class AElementComponentWithChildren extends AElementComponent {
-    /**
-     * Inner helper class for creating DOM text node components without relying on a similar
-     * component available elsewhere (e.g. `Text` class exported from `@vanilla-ts/dom/Text.ts`).
-     */
-    static #DOMTextNode_;
     static {
-        AElementComponentWithChildren.#DOMTextNode_ = class Text extends ANodeComponent {
-            constructor(text) {
-                super();
-                this._dom = document.createTextNode(text);
-            }
-        };
         /** Mixin the IChildren implementation (which has to target `this._dom`). */
         mixin(false, AElementComponentWithChildren, AChildren);
     }
@@ -2253,14 +2488,18 @@ class AElementComponentWithChildren extends AElementComponent {
     set Phrase(phrase) {
         Array.isArray(phrase)
             ? this.phrase(...phrase)
-            : this.phrase(phrase);
+            : phrase === undefined
+                ? this.phrase()
+                : this.phrase(phrase);
     }
     /** @inheritdoc */
     phrase(...phrase) {
         this.clear();
-        phrase.length === 1 && typeof phrase[0] === "string"
-            ? this._dom.textContent = phrase[0]
-            : this.append(...phrase.map(e => (typeof e === "string" ? new AElementComponentWithChildren.#DOMTextNode_(e) : e)));
+        phrase.length === 0 // eslint-disable-line @typescript-eslint/no-unused-expressions
+            ? undefined
+            : phrase.length === 1 && typeof phrase[0] === "string"
+                ? this._dom.textContent = phrase[0]
+                : this.append(...phrase.map(e => (typeof e === "string" ? new Text$1(e) : e)));
         return this;
     }
     /** @inheritdoc */
@@ -2270,8 +2509,10 @@ class AElementComponentWithChildren extends AElementComponent {
     /** @inheritdoc */
     set Rephrase(phrase) {
         Array.isArray(phrase)
-            ? this.rephrase(...phrase)
-            : this.rephrase(phrase);
+            ? this.phrase(...phrase)
+            : phrase === undefined
+                ? this.rephrase()
+                : this.rephrase(phrase);
     }
     /** @inheritdoc */
     rephrase(...phrase) {
@@ -2298,6 +2539,441 @@ class AElementComponentWithChildren extends AElementComponent {
      */
     dispose() {
         this.clear();
+        super.dispose();
+    }
+}
+/**
+ * Implementation of the container which is used internally by `AElementComponent` to host the
+ * components/parts of a tooltip.
+ */
+class TooltipContainer extends AElementComponentWithChildren {
+    /**
+     * A shared tooltip DOM host for each document or enclosing dialog. This host does not own the
+     * tooltips, it is only used as a container for the tooltips (also containers or components that
+     * are typically based on a `div` element).
+     */
+    static #hosts = new WeakMap();
+    /** Managed hosts, including detached hosts which are cached for reuse. */
+    static #hostElements = new WeakSet();
+    /** Currently open tooltips, grouped by the document of their popover. */
+    static #openByDocument = new WeakMap();
+    /** Tooltip positions that may be selected through CSS. */
+    static #positions = Object.values(TooltipPosition);
+    /** Positions that explicitly center the tether on the owner. */
+    static #centeredPositions = TooltipContainer.#positions.filter(position => position.endsWith("-center"));
+    #owner;
+    #position;
+    #appliedPosition = TooltipPosition.DEFAULT;
+    #content;
+    #tooltipEvents = new AbortController();
+    #windowEvents;
+    #openSet;
+    #hideFnc = this.hide.bind(this);
+    #tooltipHovered = false;
+    #updateTimer;
+    #delays; // eslint-disable-line jsdoc/require-jsdoc
+    #view = null;
+    /**
+     * Create the content container.
+     * @param owner The DOM element this tooltip refers to.
+     * @param position The tooltip position requested by the owner component.
+     * @param delays The delays in ms before a tooltip is displayed/hidden. Negative values for
+     * `Show` and/or `Hide` are set to `0`. Default: `AElementComponent.TooltipDelays`.
+     */
+    constructor(owner, position, delays = AElementComponent.TooltipDelays) {
+        super();
+        this._dom = owner.ownerDocument.createElement("div");
+        this.#position = position;
+        this.#applyPosition(position);
+        this.#delays = { Show: Math.max(delays.Show, 0), Hide: Math.max(delays.Hide, 0) }; // eslint-disable-line jsdoc/require-jsdoc
+        this.#content = owner.ownerDocument.createElement("div");
+        this.#content.className = "__tooltip-content__";
+        this._dom.appendChild(this.#content);
+        this.setChildrenDOMTarget(this.#content);
+        this.#owner = owner;
+        const listenerOptions = { signal: this.#tooltipEvents.signal }; // eslint-disable-line jsdoc/require-jsdoc
+        for (const type of ["pointerenter", "pointerleave", "pointercancel"]) {
+            this.#owner.addEventListener(type, this.#onOwnerPointer, listenerOptions);
+            this.DOM.addEventListener(type, this.#onTooltipPointer, listenerOptions);
+        }
+        this.DOM.addEventListener("beforetoggle", this.#onBeforeToggle, listenerOptions);
+    }
+    /**
+     * Close open tooltips whose owners are in the given DOM subtree.
+     * @param root The root of the affected subtree.
+     * @param onlyInvisible Whether to close tooltips only if their owners are invisible.
+     */
+    static hideForOwners(root, onlyInvisible) {
+        const openTooltips = this.#openByDocument.get(root.ownerDocument);
+        if (!openTooltips) {
+            return;
+        }
+        for (const tooltip of openTooltips) {
+            if (root.contains(tooltip.#owner) && (!onlyInvisible || !tooltip.#owner.checkVisibility({ visibilityProperty: true }))) { // eslint-disable-line jsdoc/require-jsdoc
+                tooltip.hide();
+            }
+        }
+    }
+    /**
+     * Get/set the delays in ms before a tooltip is displayed/hidden. `Show`/`Hide` are set to `0`
+     * if assigned a negative value.
+     */
+    get Delays() {
+        return { ...this.#delays };
+    }
+    /** @inheritdoc */
+    set Delays(v) {
+        this.delays(v);
+    }
+    /**
+     * Set the delays in ms before a tooltip is displayed/hidden. `Show`/`Hide` are set to `0` if
+     * assigned a negative value.
+     * @param v An object with the delays for displaying/hiding tooltips.
+     * @param v.Show The delays in ms before a tooltip is displayed (optional).
+     * @param v.Hide The delays in ms before a tooltip is hidden (optional).
+     * @returns This instance.
+     */
+    delays(v) {
+        v.Show !== undefined && (this.#delays.Show = Math.max(v.Show, 0));
+        v.Hide !== undefined && (this.#delays.Hide = Math.max(v.Hide, 0));
+        return this;
+    }
+    /**
+     * Update the requested tooltip position, including while the tooltip is open.
+     * @param position The position requested by the owner component.
+     */
+    position(position) {
+        this.#position = position;
+        if (position === TooltipPosition.DEFAULT && this.DOM.matches(":popover-open")) {
+            const style = this.#owner.ownerDocument.defaultView?.getComputedStyle(this.#owner);
+            this.#applyPosition(this.#resolvePosition(style));
+        }
+        else {
+            this.#applyPosition(position);
+        }
+        this.syncTether();
+    }
+    /** Show the tooltip. */
+    show() {
+        const dom = this.DOM;
+        try {
+            if (dom.isConnected && this.#owner.ownerDocument.hasFocus() && !dom.matches(":popover-open") && this.#owner.checkVisibility({ visibilityProperty: true })) { // eslint-disable-line jsdoc/require-jsdoc
+                const style = dom.ownerDocument.defaultView?.getComputedStyle(this.#owner);
+                // The shared host can have a different direction than the owner.
+                dom.dir = style?.direction ?? "";
+                this.#applyPosition(this.#resolvePosition(style));
+                const tetherScope = this.#owner.closest(".tt-tether, .tt-no-tether");
+                const tetherEnabled = tetherScope
+                    ? !tetherScope.classList.contains("tt-no-tether")
+                    : style?.getPropertyValue("--tooltip-tether-enabled").trim() === "1";
+                dom.classList.toggle("tt-tether", tetherEnabled);
+                dom.showPopover({ source: this.#owner }); // eslint-disable-line jsdoc/require-jsdoc
+            }
+        }
+        finally {
+            if (dom.matches(":popover-open")) {
+                this.#registerOpen();
+                this.syncTether();
+                this.#startWatchingWindow();
+                const dialog = dom.closest("dialog");
+                const signal = this.#windowEvents?.signal;
+                if (signal) {
+                    dom.ownerDocument.addEventListener("scroll", this.#onScroll, { capture: true, passive: true, signal }); // eslint-disable-line jsdoc/require-jsdoc
+                    if (dialog?.open) {
+                        dialog.addEventListener("keydown", this.#onKeyDown, { capture: true, signal }); // eslint-disable-line jsdoc/require-jsdoc
+                    }
+                }
+            }
+            else if (this.#updateTimer === undefined) {
+                this.#stopWatchingWindow();
+            }
+        }
+    }
+    ;
+    /** Hide the tooltip. */
+    hide() {
+        clearTimeout(this.#updateTimer);
+        this.#updateTimer = undefined;
+        this.#stopWatchingWindow();
+        if (this.DOM.matches(":popover-open")) {
+            this.DOM.hidePopover();
+        }
+    }
+    ;
+    /**
+     * Called by `AElementComponent` on various occasions (e.g. events triggered by `IChildren`).
+     * Depending on the new state the tooltip must be closed.
+     */
+    sync() {
+        const previousHost = this.DOM.parentNode;
+        const wasConnected = this.DOM.isConnected;
+        this.#syncAttachment();
+        const connected = this.DOM.isConnected;
+        const view = this.#owner.ownerDocument.defaultView;
+        if (!this.DOM.isConnected || this.DOM.parentNode !== previousHost || view !== this.#view) {
+            clearTimeout(this.#updateTimer);
+            this.#updateTimer = undefined;
+            this.#tooltipHovered = false;
+            this.#stopWatchingWindow();
+        }
+        this.#view = view;
+        if (!wasConnected && connected && this.#owner.matches(":hover")) {
+            this.#tooltipHovered = true;
+            this.#update(this.#delays.Show);
+        }
+        this.syncTether();
+    }
+    /**
+     * Position the tether (if any) using the rendered geometry after CSS has applied its fallbacks.
+     */
+    syncTether() {
+        const tooltip = this.DOM;
+        if (!tooltip.classList.contains("tt-tether") || !tooltip.matches(":popover-open")) {
+            return;
+        }
+        const ownerBox = this.#owner.getBoundingClientRect();
+        const tooltipBox = tooltip.getBoundingClientRect();
+        const sharesWidth = ownerBox.left < tooltipBox.right && tooltipBox.left < ownerBox.right;
+        const sharesHeight = ownerBox.top < tooltipBox.bottom && tooltipBox.top < ownerBox.bottom;
+        let side;
+        if (sharesWidth && tooltipBox.top >= ownerBox.bottom) {
+            side = "top";
+        }
+        else if (sharesWidth && tooltipBox.bottom <= ownerBox.top) {
+            side = "bottom";
+        }
+        else if (sharesHeight && tooltipBox.left >= ownerBox.right) {
+            side = "left";
+        }
+        else if (sharesHeight && tooltipBox.right <= ownerBox.left) {
+            side = "right";
+        }
+        if (!side) {
+            delete tooltip.dataset.tetherSide;
+            return;
+        }
+        const horizontal = side === "top" || side === "bottom";
+        const ownerStart = horizontal ? ownerBox.left : ownerBox.top;
+        const ownerEnd = horizontal ? ownerBox.right : ownerBox.bottom;
+        const tooltipStart = horizontal ? tooltipBox.left : tooltipBox.top;
+        const tooltipEnd = horizontal ? tooltipBox.right : tooltipBox.bottom;
+        let target = (ownerStart + ownerEnd) / 2;
+        if (!TooltipContainer.#centeredPositions.some(position => tooltip.classList.contains(position))) {
+            // The default is bottom-start. Use the shared edge for it and other non-centered positions.
+            target = (Math.max(ownerStart, tooltipStart) + Math.min(ownerEnd, tooltipEnd)) / 2;
+        }
+        // Absolute insets start at the padding box; center the tether on the outer border edge.
+        const style = tooltip.ownerDocument.defaultView?.getComputedStyle(tooltip);
+        const borderStart = parseFloat((horizontal ? style?.borderLeftWidth : style?.borderTopWidth) ?? "0");
+        tooltip.dataset.tetherSide = side;
+        tooltip.style.setProperty("--_tooltip-tether-offset", `${target - tooltipStart - borderStart}px`);
+        tooltip.style.setProperty("--_tooltip-tether-edge", style?.getPropertyValue(`border-${side}-width`) || "0px");
+    }
+    /**
+     * Resolve the preferred position from the component, its CSS and the static default.
+     * @param style The computed style of the tooltip owner.
+     * @returns The position to apply.
+     */
+    #resolvePosition(style) {
+        if (this.#position !== TooltipPosition.DEFAULT) {
+            return this.#position;
+        }
+        const css = (style?.getPropertyValue("--tooltip-default-position") ?? "").trim().replace(/^(["'])(.*)\1$/u, "$2");
+        const cssPosition = TooltipContainer.#positions.find(position => position !== TooltipPosition.DEFAULT && position === css);
+        return cssPosition ?? AElementComponent.DefaultTooltipPosition;
+    }
+    /**
+     * Replace the currently applied position class.
+     * @param position The resolved tooltip position.
+     */
+    #applyPosition(position) {
+        if (position !== this.#appliedPosition) {
+            this.removeClass(this.#appliedPosition).addClass(position);
+            this.#appliedPosition = position;
+        }
+    }
+    /** Register this tooltip after the popover has opened. */
+    #registerOpen() {
+        const doc = this.DOM.ownerDocument;
+        let open = TooltipContainer.#openByDocument.get(doc);
+        if (!open) {
+            open = new Set();
+            TooltipContainer.#openByDocument.set(doc, open);
+        }
+        open.add(this);
+        this.#openSet = open;
+    }
+    /** Unregister this tooltip when it closes or is disposed of. */
+    #unregisterOpen() {
+        this.#openSet?.delete(this);
+        this.#openSet = undefined;
+    }
+    /**
+     * Detaches a tooltip (DOM node only) without disposing its content. Its host is also removed,
+     * if it no longer contains other tooltips.
+     */
+    #detach() {
+        const tooltip = this.DOM;
+        const host = tooltip.parentElement;
+        tooltip.matches(":popover-open") && tooltip.hidePopover();
+        tooltip.remove();
+        if (host && TooltipContainer.#hostElements.has(host) && !host.hasChildNodes()) {
+            host.remove();
+        }
+    }
+    /**
+     * Attaches a tooltip (container) to its owner's document, or detaches it without disposing its
+     * content. Hosts are kept separate from the components child collection. Dialogs keep their own
+     * tooltips inside the (modal) dialog's non-inert subtree.
+     */
+    #syncAttachment() {
+        const owner = this.#owner;
+        const tooltip = this.DOM;
+        const doc = owner.ownerDocument;
+        const dialog = owner.closest("dialog");
+        const target = dialog ?? doc.body;
+        if (!owner.isConnected || !target || (dialog && !dialog.open)) {
+            this.#detach();
+            return;
+        }
+        const scope = dialog ?? doc;
+        let host = TooltipContainer.#hosts.get(scope);
+        if (!host) {
+            host = doc.createElement("div");
+            host.id = dialog ? "__TOOLTIPS__" + cid() : "__TOOLTIPS__";
+            host.style.display = "contents";
+            TooltipContainer.#hosts.set(scope, host);
+            TooltipContainer.#hostElements.add(host);
+        }
+        if (tooltip.parentNode !== host) {
+            this.#detach();
+            host.appendChild(tooltip);
+        }
+        if (host.parentNode !== target) {
+            target.appendChild(host);
+        }
+    }
+    /**
+     * Shows/hides the tooltip after a timeout.
+     * @param timeOut The timeout in ms for the update timer.
+     */
+    #update(timeOut) {
+        clearTimeout(this.#updateTimer);
+        if (this.#tooltipHovered && this.DOM.isConnected) {
+            this.#startWatchingWindow();
+        }
+        else if (!this.DOM.matches(":popover-open")) {
+            this.#stopWatchingWindow();
+        }
+        this.#updateTimer = setTimeout(() => {
+            this.#updateTimer = undefined;
+            if (!this.#tooltipHovered) {
+                this.hide();
+            }
+            else if (this.#owner.matches(":hover")) {
+                this.show();
+            }
+            else if (!this.DOM.matches(":popover-open")) {
+                this.#stopWatchingWindow();
+            }
+        }, timeOut);
+    }
+    /** Install global listeners which handle tooltip display on various window events. */
+    #startWatchingWindow() {
+        if (this.#windowEvents || !this.#view) {
+            return;
+        }
+        this.#windowEvents = new AbortController();
+        const options = { signal: this.#windowEvents.signal }; // eslint-disable-line jsdoc/require-jsdoc
+        this.#view.addEventListener("blur", this.#hideFnc, options);
+        this.#view.addEventListener("resize", this.#hideFnc, options);
+        this.#view?.addEventListener("focus", () => {
+            this.#tooltipHovered = this.#owner.matches(":hover");
+            this.#update(this.#delays.Show);
+        }, options);
+    }
+    /** Release all window listeners and reset the tether state. */
+    #stopWatchingWindow() {
+        this.#windowEvents?.abort();
+        this.#windowEvents = undefined;
+        delete this.DOM.dataset.tetherSide;
+    }
+    /**
+     * Handle the pointer enter event on the tooltip owner.
+     * @param event The pointer event.
+     */
+    #onOwnerPointer = (event) => {
+        if (event.pointerType !== "touch") {
+            if (event.type === "pointerleave" && !this.#owner.checkVisibility({ visibilityProperty: true })) { // eslint-disable-line jsdoc/require-jsdoc
+                this.hide();
+                return;
+            }
+            this.#tooltipHovered = event.type === "pointerenter";
+            this.#update(this.#tooltipHovered ? this.#delays.Show : this.#delays.Hide);
+        }
+    };
+    /**
+     * Handle the pointer event on the tooltip itself. Hovering over the tooltip will prevent
+     * closing it.
+     * @param event The tooltip pointer event.
+     */
+    #onTooltipPointer = (event) => {
+        if (event.pointerType !== "touch") {
+            this.#tooltipHovered = event.type === "pointerenter";
+            this.#update(this.#tooltipHovered ? this.#delays.Show : this.#delays.Hide);
+        }
+    };
+    /**
+     * Closes an open tooltip on pressing `Escape`. This is done before a surrounding dialog (if
+     * any) handles the `Escape` key.
+     * @param event The keyboard event.
+     */
+    #onKeyDown = (event) => {
+        if (event.key !== "Escape" || !this.DOM.matches(":popover-open")) {
+            return;
+        }
+        event.preventDefault();
+        event.stopImmediatePropagation();
+        this.hide();
+    };
+    /**
+     * Close the tooltip when the anchor's scroll context moves.
+     * @param event The scroll event.
+     */
+    #onScroll = (event) => {
+        const target = event.target;
+        if (target?.contains(this.#owner)) {
+            this.hide();
+        }
+    };
+    /**
+     * Observe native tooltip state changes, this includes pressing `Esc` and clicking outside the
+     * tooltip.
+     * @param event The popover state change.
+     */
+    #onBeforeToggle = (event) => {
+        if (event.target !== this.DOM) {
+            return;
+        }
+        clearTimeout(this.#updateTimer);
+        this.#updateTimer = undefined;
+        if (event.newState === "closed") {
+            this.#unregisterOpen();
+            this.#tooltipHovered = false;
+            this.#stopWatchingWindow();
+        }
+    };
+    /** @inheritdoc */
+    clearOwner() {
+        this.#content.replaceChildren();
+    }
+    /** @inheritdoc */
+    dispose() {
+        this.#detach();
+        this.#unregisterOpen();
+        clearTimeout(this.#updateTimer);
+        this.#stopWatchingWindow();
+        this.#tooltipEvents.abort();
         super.dispose();
     }
 }
@@ -2365,12 +3041,24 @@ class AElementComponentWithChildren extends AElementComponent {
  * ```
  */
 class AElementComponentWithInternalUI extends AElementComponent {
-    // export abstract class AElementComponentWithInternalUI<UI extends (IElementComponent<HTMLElement> & IChildren), EventMap extends EventMapVoid = DefaultEventMap> extends AElementComponent<HTMLElement, EventMap> {
     /** The container which constitutes the component tree/user interface of the component. */
     ui;
     #mountUI;
     #initialized = false;
     #disposing = false;
+    /**
+     * @inheritdoc
+     * @internal
+     */
+    [Tooltip_SyncSubTree](visited = new Set()) {
+        if (this.Disposed || visited.has(this)) {
+            return;
+        }
+        super[Tooltip_SyncSubTree](visited);
+        if (this.ui instanceof AElementComponent) {
+            this.ui[Tooltip_SyncSubTree](visited);
+        }
+    }
     /** @inheritdoc */
     text(_text) {
         throw new Error("'text()' can't be used on 'AElementComponentWithInternalUI'.");
@@ -2601,19 +3289,7 @@ class AComponentFactory {
  * ```
  */
 class AEventBus {
-    static busElementClass;
     static busRegistry = new Map();
-    static {
-        /**
-         * Private class for a `Text` component which handles custom events.
-         */
-        AEventBus.busElementClass = class BusElement extends ANodeComponent {
-            constructor(name) {
-                super();
-                this._dom = document.createTextNode(name + "-EventBus");
-            }
-        };
-    }
     bus;
     name;
     wrappedListeners = [];
@@ -2627,7 +3303,7 @@ class AEventBus {
             throw new Error(`AEventBus: an event bus with the name '${name}' already exists.`);
         }
         this.name = name;
-        this.bus = new AEventBus.busElementClass(name);
+        this.bus = new Text$1(name + "-EventBus");
         AEventBus.busRegistry.set(this.name, this);
     }
     /**
@@ -4530,6 +5206,7 @@ class BusyOverlay extends AElementComponentWithInternalUI {
                 }
                 delay !== undefined && this.style("animationDelay", `${Math.max(0, delay)}ms`);
                 this.ui.showModal();
+                this.syncTooltipAttachments();
                 await new Promise(resolve => setTimeout(resolve, 1));
             }
         }
@@ -4548,6 +5225,7 @@ class BusyOverlay extends AElementComponentWithInternalUI {
                 if (!this.Parent) {
                     this.DOM.remove();
                 }
+                this.syncTooltipAttachments();
                 this.delay(this._delay);
             }
         }
@@ -4562,6 +5240,7 @@ class BusyOverlay extends AElementComponentWithInternalUI {
         if (!this.Parent) {
             this.DOM.remove();
         }
+        this.syncTooltipAttachments();
         this.delay(this._delay);
         this.busyCount = 0;
     }
@@ -4683,6 +5362,7 @@ class IconButton extends AElementComponentWithInternalUI {
         result.IconEnd = from?.IconEnd !== undefined ? from.IconEnd : to?.IconEnd ?? null;
         result.Caption = from?.Caption !== undefined ? [...from.Caption] : to?.Caption ?? [];
         result.Title = from?.Title !== undefined ? from.Title : to?.Title ?? null;
+        result.Tooltip = from?.Tooltip !== undefined ? [...from.Tooltip] : to?.Tooltip ?? [];
         result.Horizontal = from?.Horizontal !== undefined ? from.Horizontal : to?.Horizontal ?? true;
         return result;
     }
@@ -4705,12 +5385,23 @@ class IconButton extends AElementComponentWithInternalUI {
     }
     /**
      * Get/set the icon button options. The returned object is a _copy_, modifying this copy has no
-     * effect on the corresponding icon button instance.
+     * effect on the corresponding icon button instance.\
+     * __Note:__ The returned copy may not have the same content as the options object passed to the
+     * constructor or to `options()`/`swapOptions()`. Instead it returns the real current state of
+     * the icon button instance, that means, if `phrase()`/`Phrase` or `tooltip()`/`Tooltip` were
+     * used in the meantime to modify the instance the returned object will contain these changes as
+     * well.
      */
     get Options() {
+        const children = this.btnPhrase.Children;
+        const text = this.btnPhrase.Text;
         return {
             ...this._options,
-            Caption: [...this._options.Caption] // eslint-disable-line jsdoc/require-jsdoc
+            /* eslint-disable jsdoc/require-jsdoc */
+            Title: this.Title,
+            Caption: children.length > 0 ? children : text ? [text] : [],
+            Tooltip: this.Tooltip ?? []
+            /* eslint-enable */
         };
     }
     /** @inheritdoc */
@@ -4724,14 +5415,51 @@ class IconButton extends AElementComponentWithInternalUI {
      */
     options(options) {
         IconButton.mergeOptionsFromTo(options, this._options);
+        const tooltip = this._options.Tooltip;
+        const container = this.TooltipContainer;
+        if (container) {
+            const reuse = container.Children.filter(child => tooltip.some(phrase => phrase === child));
+            reuse.length > 0 && container.remove(...reuse);
+        }
         return this
             .setIcon(this._options.IconStart, true)
             .rephrase(...this._options.Caption)
             .setIcon(this._options.IconEnd, false)
             .title(this._options.Title)
+            .tooltip(...tooltip)
             .setSingleIcon()
             .removeClass("horizontal", "vertical")
             .addClass(this._options.Horizontal ? "horizontal" : "vertical");
+    }
+    /**
+     * Swap the options for the icon button. The usual behavior of `options()` is that every
+     * component instance used for `<options>.Caption` and `<options>.Tooltip` is disposed of, if
+     * new options are applied. The same is true, if `phrase()`/`Phrase` or `tooltip()`/`Tooltip` is
+     * used on the icon button instcance itself, both will dispose of the previous component
+     * instances. With `swapOptions()` no component instance are disposed of, instead the caller is
+     * responsible for disposing them. `swapOptions()` can be useful, if a button needs to change
+     * its _visual_ apperance, for example, if two different looks are to be applied and the looks
+     * are stored in two `IconButtonOptions` objects. In this case component instances in the two
+     * objects will be retained.
+     * @param next The new icon button options to be used.
+     * @returns The previous icon button options. This is the result of using the getter `Options`
+     * before swapping; see there for what this returns.
+     */
+    swapOptions(next) {
+        const previous = this.Options;
+        this._options = {};
+        IconButton.mergeOptionsFromTo(next, this._options);
+        this.TooltipContainer?.remove();
+        this
+            .setIcon(this._options.IconStart, true)
+            .rephrase(...this._options.Caption)
+            .setIcon(this._options.IconEnd, false)
+            .title(this._options.Title)
+            .tooltip(...this._options.Tooltip)
+            .setSingleIcon()
+            .removeClass("horizontal", "vertical")
+            .addClass(this._options.Horizontal ? "horizontal" : "vertical");
+        return previous;
     }
     /**
      * Get/set the persistent pressed state of the button through the `aria-pressed` attribute.
@@ -4911,14 +5639,13 @@ class DisclosureContainer extends AElementComponentWithInternalUI {
     contentContainer;
     _weakUndisclosed;
     _disclosed;
-    disclosedBtnOptions = {};
-    undisclosedBtnOptions = {};
+    inactiveButtonOptions;
     _appearance;
     vertical;
     _animatable = false;
     fncOnTransitionEnd = this.onTransitionEnd.bind(this);
     /**
-     * Creates DisclosureContainer component.
+     * Create DisclosureContainer component.
      * @param header The header content (components or string). In the case of a single string, the
      * header content is a `Span` component with the string as the content. In the case of an array,
      * every string element in the array is converted to a `Text` component. If `undefined` or an
@@ -4929,13 +5656,13 @@ class DisclosureContainer extends AElementComponentWithInternalUI {
      * @param disclosedBtnOptions The options for the disclosure button (`IconButton`) if the
      * disclosure container is in _disclosed_ state. Default: `{ Caption: ["-"] }`.\
      * __Note:__ When the disclosure container is disposed of it will also dispose of any component
-     * that is found in the array `Caption`! If the components in this array are to be retained, new
-     * empty options must be set first before the disclosure container is disposed of.
+     * that is found in the arrays `Caption` and `Tooltip`! If the components in these arrays are to
+     * be retained, they have to be extracted before.
      * @param undisclosedBtnOptions The options for the disclosure button (`IconButton`) if the
      * disclosure container is in _undisclosed_ state. Default: `{ Caption: ["+"] }`.\
      * __Note:__ When the disclosure container is disposed of it will also dispose of any component
-     * that is found in the array `Caption`! If the components in this array are to be retained, new
-     * empty options must be set first before the disclosure container is disposed of.
+     * that is found in the arrays `Caption` and `Tooltip`! If the components in these arrays are to
+     * be retained, they have to be extracted before.
      * @param disclosed `true`, if the initial state of the disclosure container is 'disclosed',
      * otherwise `false`. Default: `true`.
      * @param weakUndisclosed There are two ways of 'hiding'/'unhiding' the inner content container:
@@ -4955,9 +5682,11 @@ class DisclosureContainer extends AElementComponentWithInternalUI {
     undisclosedBtnOptions = { Caption: ["+"] }, // eslint-disable-line jsdoc/require-jsdoc
     disclosed = true, weakUndisclosed = false, appearance = DisclosureContainerAppearance.TOP_START, animatable = false) {
         super();
-        super.initialize()
-            .disclosedButtonOptions(disclosedBtnOptions)
-            .undisclosedButtonOptions(undisclosedBtnOptions)
+        super.initialize();
+        // Keep the undisclosed button configuration until the initial disclosure is processed.
+        this._disclosureButton.options(undisclosedBtnOptions);
+        this.inactiveButtonOptions = IconButton.mergeOptionsFromTo(disclosedBtnOptions);
+        this
             .appearance(appearance)
             .weakUndisclosed(weakUndisclosed)
             .animatable(animatable)
@@ -4992,13 +5721,13 @@ class DisclosureContainer extends AElementComponentWithInternalUI {
     /**
      * Get/set the options for the disclosure button in _disclosed_ state. Returns a _copy_ of the
      * current options. Modifying this object has no effect except for the case where components in
-     * `Caption` are accessed and modified (which should be avoided!).
+     * `Caption` or `Tooltip` are accessed and modified (which should be avoided!). For the active
+     * state the copy reflects the current disclosure button.
      */
     get DisclosedButtonOptions() {
-        return {
-            ...this.disclosedBtnOptions,
-            Caption: [...this.disclosedBtnOptions.Caption] // eslint-disable-line jsdoc/require-jsdoc
-        };
+        return this._disclosed
+            ? this._disclosureButton.Options
+            : IconButton.mergeOptionsFromTo(this.inactiveButtonOptions);
     }
     /** @inheritdoc */
     set DisclosedButtonOptions(v) {
@@ -5010,20 +5739,18 @@ class DisclosureContainer extends AElementComponentWithInternalUI {
      * @returns This instance.
      */
     disclosedButtonOptions(v) {
-        IconButton.mergeOptionsFromTo(v, this.disclosedBtnOptions);
-        this._disclosed && this._disclosureButton.options(this.disclosedBtnOptions);
-        return this;
+        return this.updateDisclosureButtonOptions(v, true);
     }
     /**
      * Get/set the options for the disclosure button in _undisclosed_ state. Returns a _copy_ of the
      * current options. Modifying this object has no effect except for the case where components in
-     * `Caption` are accessed and modified (which should be avoided!).
+     * `Caption` or `Tooltip` are accessed and modified (which should be avoided!). For the active
+     * state the copy reflects the current disclosure button.
      */
     get UndisclosedButtonOptions() {
-        return {
-            ...this.undisclosedBtnOptions,
-            Caption: [...this.undisclosedBtnOptions.Caption] // eslint-disable-line jsdoc/require-jsdoc
-        };
+        return this._disclosed
+            ? IconButton.mergeOptionsFromTo(this.inactiveButtonOptions)
+            : this._disclosureButton.Options;
     }
     /** @inheritdoc */
     set UndisclosedButtonOptions(v) {
@@ -5035,9 +5762,7 @@ class DisclosureContainer extends AElementComponentWithInternalUI {
      * @returns This instance.
      */
     undisclosedButtonOptions(v) {
-        IconButton.mergeOptionsFromTo(v, this.undisclosedBtnOptions);
-        !this._disclosed && this._disclosureButton.options(this.undisclosedBtnOptions);
-        return this;
+        return this.updateDisclosureButtonOptions(v, false);
     }
     /**
      * Get the container component, that holds the header content (excluding the disclosure button).
@@ -5106,22 +5831,22 @@ class DisclosureContainer extends AElementComponentWithInternalUI {
             if (!this.dispatch(new DiscloseEvent(this, disclosed))) {
                 return this;
             }
+            const wasDisclosed = !!this._disclosed;
             this._disclosed = disclosed;
+            !disclosed && this._weakUndisclosed && this.hideOpenTooltipsIn(this.contentContainer.DOM);
             this._initialized && this._animatable && this.supportAnimation();
             if (this._disclosed) {
                 this
                     .removeClass("undisclosed")
                     .addClass("disclosed");
-                this._disclosureButton.options(this.disclosedBtnOptions);
-                this._weakUndisclosed || this.ui.append(this.contentContainer);
             }
             else {
                 this
                     .removeClass("disclosed")
                     .addClass("undisclosed");
-                this._disclosureButton.options(this.undisclosedBtnOptions);
-                this._weakUndisclosed || this.ui.remove(this.contentContainer);
             }
+            wasDisclosed !== disclosed && (this.inactiveButtonOptions = this._disclosureButton.swapOptions(this.inactiveButtonOptions));
+            this._weakUndisclosed || this.mountContentContainer(this._disclosed);
         }
         return this;
     }
@@ -5169,11 +5894,7 @@ class DisclosureContainer extends AElementComponentWithInternalUI {
                 this.animatable(false);
                 this.removeClass("weak");
             }
-            if (!this.Disclosed) {
-                this._weakUndisclosed
-                    ? this.ui.append(this.contentContainer)
-                    : this.ui.remove(this.contentContainer);
-            }
+            this.Disclosed || this.mountContentContainer(this._weakUndisclosed);
         }
         return this;
     }
@@ -5292,6 +6013,49 @@ class DisclosureContainer extends AElementComponentWithInternalUI {
         return this;
     }
     /**
+     * Mount or unmount the internal content container and synchronize its children's tooltips.
+     * @param mount `true`, if the content container is to be mounted, otherwise `false`.
+     */
+    mountContentContainer(mount) {
+        mount
+            ? this.ui.append(this.contentContainer)
+            : this.ui.remove(this.contentContainer);
+        this.syncTooltipAttachments();
+    }
+    /**
+     * Update the button options and dispose of content no longer used by either state.
+     * @param options The new button options.
+     * @param disclosed The state whose options are being updated.
+     * @returns This instance.
+     */
+    updateDisclosureButtonOptions(options, disclosed) {
+        const active = disclosed === !!this._disclosed;
+        const previous = active ? this._disclosureButton.Options : this.inactiveButtonOptions;
+        const next = IconButton.mergeOptionsFromTo(options, { ...previous });
+        if (active) {
+            this._disclosureButton.swapOptions(next);
+        }
+        else {
+            this.inactiveButtonOptions = next;
+        }
+        const other = active ? this.inactiveButtonOptions : this._disclosureButton.Options;
+        this.disposeButtonContent(previous, [next, other]);
+        return this;
+    }
+    /**
+     * Dispose of caption and tooltip components absent from the retained options.
+     * @param previous The old options to release.
+     * @param retained The options whose components are still in use.
+     */
+    disposeButtonContent(previous, retained = []) {
+        const kept = new Set(retained.flatMap(options => [...(options.Caption ?? []), ...(options.Tooltip ?? [])]));
+        for (const phrase of [...(previous.Caption ?? []), ...(previous.Tooltip ?? [])]) {
+            if (typeof phrase !== "string" && !phrase.Disposed && !kept.has(phrase)) {
+                phrase.dispose();
+            }
+        }
+    }
+    /**
      * Support disclosure/undisclosure animations by setting the needed size.
      */
     supportAnimation() {
@@ -5323,10 +6087,9 @@ class DisclosureContainer extends AElementComponentWithInternalUI {
     }
     /** @inheritdoc */
     clearOwner() {
-        // Dispose of all components in the two disclosure button options.
-        this._disclosureButton.rephrase();
-        this.disclosedBtnOptions.Caption.forEach(e => typeof e === "string" || e.dispose());
-        this.undisclosedBtnOptions.Caption.forEach(e => typeof e === "string" || e.dispose());
+        this.disposeButtonContent(this._disclosureButton.swapOptions({}));
+        this.disposeButtonContent(this.inactiveButtonOptions);
+        this.inactiveButtonOptions = {};
         // The content container is always cleared due to the `AChildren` mixin, but it is not
         // disposed of if it is not mounted. This is the case if `_weakUndisclosed` is `false` _and_
         // the `DisclosureContainer` instance is undisclosed.
@@ -5379,13 +6142,13 @@ class DisclosureContainerFactory extends ComponentFactory$1 {
      * @param disclosedBtnOptions The options for the disclosure button (`IconButton`) if the
      * disclosure container is in _disclosed_ state. Default: `{ Caption: ["-"] }`.\
      * __Note:__ When the disclosure container is disposed of it will also dispose of any component
-     * that is found in the array `Caption`! If the components in this array are to be retained, new
-     * empty options must be set first before the disclosure container is disposed of.
+     * that is found in the arrays `Caption` and `Tooltip`! If the components in these arrays are to
+     * be retained, they have to be extracted before.
      * @param undisclosedBtnOptions The options for the disclosure button (`IconButton`) if the
      * disclosure container is in _undisclosed_ state. Default: `{ Caption: ["+"] }`.\
      * __Note:__ When the disclosure container is disposed of it will also dispose of any component
-     * that is found in the array `Caption`! If the components in this array are to be retained, new
-     * empty options must be set first before the disclosure container is disposed of.
+     * that is found in the arrays `Caption` and `Tooltip`! If the components in these arrays are to
+     * be retained, they have to be extracted before.
      * @param disclosed `true`, if the initial state of the disclosure container is 'disclosed',
      * otherwise `false`. Default: `true`.
      * @param weakUndisclosed There are two ways of 'hiding'/'unhiding' the inner content container:
@@ -5801,7 +6564,7 @@ class LabeledTextAreaFactory extends ComponentFactory$1 {
 
 /**
  * The splitter area which is affected by dragging the splitter handle. Dragging the handle sets the
- * CSS style setting `width`/`height` _only on this area_, not on the opposite area.\
+ * CSS style setting `inlineSize`/`blockSize` _only on this area_, not on the opposite area.\
  * Default: `SplitterRefArea.START`.
  */
 var SplitterActiveArea;
@@ -5954,17 +6717,19 @@ class Splitter extends AElementComponentWithInternalUI {
     _end;
     activeArea;
     activeAreaFixed;
-    sizeProp = "width";
-    minSizeProp = "minWidth";
+    sizeProp = "inlineSize";
+    minSizeProp = "minInlineSize";
     clientSizeProp = "clientWidth";
     startMinSize = 0;
     endMinSize = 0;
     activeAreaSize = 0;
-    debouncedSplitterResize = getDebouncedFnc(this.onSplitterResize.bind(this), 16)[0];
+    debouncedSplitterResize;
+    debouncedSplitterCancel;
     resizing = false;
     resizeStart = { X: 0, Y: 0 }; // eslint-disable-line jsdoc/require-jsdoc
     resizeAreaSize = 0;
     resizeObserver;
+    resizeFrame;
     isRTL;
     geometry = { Horizontal: true, Start: new DOMRect(), StartMinSize: 0, StartPercentage: 0, End: new DOMRect(), EndMinSize: 0, EndPercentage: 0 }; // eslint-disable-line jsdoc/require-jsdoc
     listenerOptions = { passive: false, capture: true }; // eslint-disable-line jsdoc/require-jsdoc
@@ -5986,6 +6751,7 @@ class Splitter extends AElementComponentWithInternalUI {
      */
     constructor(options = {}, startContent = [], endContent = []) {
         super();
+        [this.debouncedSplitterResize, this.debouncedSplitterCancel] = getDebouncedFnc(this.onSplitterResize.bind(this), 16);
         super
             .initialize(undefined, startContent, endContent)
             .on("animationend", (ev) => this.onAnimationEnd(ev))
@@ -6212,15 +6978,15 @@ class Splitter extends AElementComponentWithInternalUI {
         if (!this.isVisible()) {
             return;
         }
-        const activeAreaPercentage = this.activeArea.Style.width.endsWith("%");
+        const activeAreaPercentage = this.activeArea.Style.inlineSize.endsWith("%");
         const handleSize = this._handle.DOM[this.clientSizeProp];
         const oppositeMinSize = this._options.ActiveArea === SplitterActiveArea.START
             ? this.endMinSize
             : this.startMinSize;
         let minsize;
-        if (this._options.ActiveArea === SplitterActiveArea.START && this._start.Style.minWidth.endsWith("%") && activeAreaPercentage
-            || this._options.ActiveArea === SplitterActiveArea.END && this._end.Style.minWidth.endsWith("%") && activeAreaPercentage) {
-            const percentage = parseFloat(this.activeArea.Style.width.slice(0, -1));
+        if (this._options.ActiveArea === SplitterActiveArea.START && this._start.Style.minInlineSize.endsWith("%") && activeAreaPercentage
+            || this._options.ActiveArea === SplitterActiveArea.END && this._end.Style.minInlineSize.endsWith("%") && activeAreaPercentage) {
+            const percentage = parseFloat(this.activeArea.Style.inlineSize.slice(0, -1));
             minsize = 100 / (100 - percentage) * oppositeMinSize + handleSize;
         }
         else {
@@ -6229,7 +6995,7 @@ class Splitter extends AElementComponentWithInternalUI {
         }
         this.style({
             /* eslint-disable jsdoc/require-jsdoc */
-            [this._options.Horizontal ? "minHeight" : "minWidth"]: null,
+            [this._options.Horizontal ? "minBlockSize" : "minInlineSize"]: null,
             [this.minSizeProp]: minsize + "px"
             /* eslint-enable */
         });
@@ -6286,21 +7052,25 @@ class Splitter extends AElementComponentWithInternalUI {
                 /* eslint-disable jsdoc/require-jsdoc */
                 width: null,
                 height: null,
+                inlineSize: null,
+                blockSize: null,
                 minWidth: null,
-                minHeight: null
+                minHeight: null,
+                minInlineSize: null,
+                minBlockSize: null
                 /* eslint-enable */
             });
         });
         if (this._options.Horizontal) {
             this.replaceClass("vertical", "horizontal");
-            this.sizeProp = "width";
-            this.minSizeProp = "minWidth";
+            this.sizeProp = "inlineSize";
+            this.minSizeProp = "minInlineSize";
             this.clientSizeProp = "clientWidth";
         }
         else {
             this.replaceClass("horizontal", "vertical");
-            this.sizeProp = "height";
-            this.minSizeProp = "minHeight";
+            this.sizeProp = "blockSize";
+            this.minSizeProp = "minBlockSize";
             this.clientSizeProp = "clientHeight";
         }
         this._start.style(this.minSizeProp, this._options.StartMinSize);
@@ -6350,9 +7120,7 @@ class Splitter extends AElementComponentWithInternalUI {
             .removeClass("start-collapsing", "start-uncollapsing", "start-collapsed", "start-collapsed0", "end-collapsing", "end-uncollapsing", "end-collapsed", "end-collapsed0");
         // Skip animations, if the splitter only switches between collapsed states.
         if (this._options.Collapsed !== SplitterCollapsedState.NONE && (isStartCollapsed || isEndCollapsed)) {
-            this.addClass(isStartCollapsed
-                ? "end-collapsed"
-                : "start-collapsed", isStartCollapsed && this.isCSSRulePropZero(this._options.CollapsedEndSize) ? "end-collapsed0" : null, isEndCollapsed && this.isCSSRulePropZero(this._options.CollapsedStartSize) ? "start-collapsed0" : null);
+            this.applyCollapsedClasses(this._options.Collapsed === SplitterCollapsedState.START);
             this._initialized && this.emit(new SplitterCollapsedEvent(this, this._options.Collapsed));
         }
         else if (this._options.Collapsed === SplitterCollapsedState.NONE) {
@@ -6379,9 +7147,7 @@ class Splitter extends AElementComponentWithInternalUI {
                     : "end-collapsing");
             }
             else {
-                this._options.Collapsed === SplitterCollapsedState.START
-                    ? this.addClass("start-collapsed", this.isCSSRulePropZero(this._options.CollapsedStartSize) ? "start-collapsed0" : null)
-                    : this.addClass("end-collapsed", this.isCSSRulePropZero(this._options.CollapsedEndSize) ? "end-collapsed0" : null);
+                this.applyCollapsedClasses(this._options.Collapsed === SplitterCollapsedState.START);
                 this._initialized && this.emit(new SplitterCollapsedEvent(this, this._options.Collapsed));
             }
         }
@@ -6414,10 +7180,31 @@ class Splitter extends AElementComponentWithInternalUI {
         }
     }
     /**
+     * Apply the collapsed state and close tooltips before hiding a panel with a size of `0`.
+     * @param start `true`, if the start panel is being collapsed, otherwise `false`.
+     */
+    applyCollapsedClasses(start) {
+        const side = start ? "start" : "end";
+        const size = start ? this._options.CollapsedStartSize : this._options.CollapsedEndSize;
+        this.addClass(`${side}-collapsed`);
+        if (this.isCSSRulePropZero(size)) {
+            const panel = start ? this._start : this._end;
+            this.hideOpenTooltipsIn(panel.DOM);
+            this.addClass(`${side}-collapsed0`);
+        }
+    }
+    /**
      * Set new minimum sizes if the splitter component has been resized.
      */
     onSplitterResize() {
-        requestAnimationFrame(() => {
+        if (this.Disposed || this.resizeFrame !== undefined) {
+            return;
+        }
+        this.resizeFrame = requestAnimationFrame(() => {
+            this.resizeFrame = undefined;
+            if (this.Disposed || !this.isVisible()) {
+                return;
+            }
             if (this.mountedOnce) {
                 this.setMinSizes();
                 this.applyRecordedChanges();
@@ -6427,19 +7214,16 @@ class Splitter extends AElementComponentWithInternalUI {
                 this.updateGeometry();
                 if (this._options.Collapsed !== SplitterCollapsedState.NONE) {
                     this.ui.remove(this._handle);
-                    this._options.Collapsed === SplitterCollapsedState.START
-                        ? this.addClass("start-collapsed")
-                        : this.addClass("end-collapsed");
+                    this.applyCollapsedClasses(this._options.Collapsed === SplitterCollapsedState.START);
                 }
-                this.removeClass(this.tmpCSSClass);
                 this.mountedOnce = true;
-                queueMicrotask(() => {
-                    const index = document.adoptedStyleSheets.indexOf(this.tmpCSSStyleSheet);
-                    index !== -1 && document.adoptedStyleSheets.splice(index, 1);
-                    delete this?.tmpCSSStyleSheet;
-                    delete this?.tmpCSSClass;
+                try {
                     this.getAreaMinSizes();
-                });
+                    this.applyRecordedChanges();
+                }
+                finally {
+                    this.clearInitialVisibility();
+                }
             }
         });
     }
@@ -6547,11 +7331,8 @@ class Splitter extends AElementComponentWithInternalUI {
             return;
         }
         this.removeClass("start-collapsed", "start-collapsed0", "start-collapsing", "start-uncollapsing", "end-collapsed", "end-collapsed0", "end-collapsing", "end-uncollapsing");
-        if (this._options.Collapsed === SplitterCollapsedState.START) {
-            this.addClass("start-collapsed", this.isCSSRulePropZero(this._options.CollapsedStartSize) ? "start-collapsed0" : null);
-        }
-        else if (this._options.Collapsed === SplitterCollapsedState.END) {
-            this.addClass("end-collapsed", this.isCSSRulePropZero(this._options.CollapsedEndSize) ? "end-collapsed0" : null);
+        if (this._options.Collapsed !== SplitterCollapsedState.NONE) {
+            this.applyCollapsedClasses(this._options.Collapsed === SplitterCollapsedState.START);
         }
         this.updateGeometry();
         this.emit(new SplitterCollapsedEvent(this, this._options.Collapsed));
@@ -6571,6 +7352,21 @@ class Splitter extends AElementComponentWithInternalUI {
      */
     isCSSRulePropZero(prop) {
         return (prop ?? "").trim().replace(/[a-z%]+$/i, "") === "0";
+    }
+    /** Remove the temporary stylesheet and class used to hide the initial layout. */
+    clearInitialVisibility() {
+        const sheet = this.tmpCSSStyleSheet;
+        if (sheet) {
+            const index = document.adoptedStyleSheets.indexOf(sheet);
+            if (index !== -1) {
+                document.adoptedStyleSheets.splice(index, 1);
+            }
+            this.tmpCSSStyleSheet = undefined;
+        }
+        if (this.tmpCSSClass !== undefined) {
+            this.removeClass(this.tmpCSSClass);
+            this.tmpCSSClass = undefined;
+        }
     }
     /**
      * Build UI of the component.
@@ -6615,6 +7411,16 @@ class Splitter extends AElementComponentWithInternalUI {
         }));
         this.resizeObserver.observe(this.ui.DOM);
         return this;
+    }
+    /** @inheritdoc */
+    dispose() {
+        this.resizeObserver.disconnect();
+        this.debouncedSplitterCancel();
+        this.resizeFrame !== undefined && cancelAnimationFrame(this.resizeFrame);
+        this.resizeFrame = undefined;
+        this.recordedChanges.length = 0;
+        this.clearInitialVisibility();
+        super.dispose();
     }
 }
 /**
@@ -7171,6 +7977,7 @@ class Dialog extends AElementComponentWithInternalUI {
         if (!this.Parent) {
             this.DOM.remove();
         }
+        this.syncTooltipAttachments();
         this.state = DialogState.CLOSED;
         this.emit(new DialogClosedEvent(this, returnValue ?? this.ReturnValue, false));
         return this;
@@ -7187,6 +7994,7 @@ class Dialog extends AElementComponentWithInternalUI {
         this.Parent || document.body.appendChild(this.DOM);
         document.addEventListener("pointerdown", this.fncOnNonModalPointerDown);
         this.ui.show();
+        this.syncTooltipAttachments();
         this.closedRegularly = false;
         this.state = DialogState.NON_MODAL;
         Dialog.nonModals.indexOf(this) === -1 && Dialog.nonModals.push(this);
@@ -7217,6 +8025,7 @@ class Dialog extends AElementComponentWithInternalUI {
         this.Parent || document.body.appendChild(this.DOM);
         this.on("pointerdown", this.fncOnModalPointerDown);
         this.ui.showModal();
+        this.syncTooltipAttachments();
         this.closedRegularly = false;
         this.state = DialogState.MODAL;
         const index = Dialog.modals.indexOf(this);
@@ -7251,8 +8060,8 @@ class Dialog extends AElementComponentWithInternalUI {
      * @returns This instance.
      */
     placeDlg(offset, width, height) {
-        width !== undefined && this.style("width", width + "px");
-        height !== undefined && this.style("height", height + "px");
+        width !== undefined && this.style("inlineSize", width + "px");
+        height !== undefined && this.style("blockSize", height + "px");
         this
             .style({
             /* eslint-disable jsdoc/require-jsdoc */
