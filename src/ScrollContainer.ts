@@ -1,3 +1,4 @@
+import type { AElementComponentWithChildren, HTMLElementWithChildren } from "@vanilla-ts/core";
 import { AChildren, AElementComponentWithInternalUI, clamp, ComponentFactory, DefaultEventMap, FlowContent, IChildrenMixin, IElementWithChildrenComponent, INodeComponent, isRTL, mixin, rectContains } from "@vanilla-ts/core";
 import { Div } from "@vanilla-ts/dom";
 
@@ -939,6 +940,142 @@ export class ScrollContainer<Child extends FlowContent = FlowContent, EventMap e
 
 // Augment class definition with `IChildren` (see `static`).
 export interface ScrollContainer<Child extends FlowContent = FlowContent> extends IChildrenMixin<Child> { } // eslint-disable-line jsdoc/require-jsdoc,@typescript-eslint/no-empty-object-type
+
+/** A component that supports attaching an internal viewport to its content. */
+type ScrollableTarget = Pick<AElementComponentWithChildren<HTMLElementWithChildren>, "attachChildrenViewport" | "Disposed">;
+
+/** Options for the viewport created by {@link scrollable()}. */
+export interface ScrollableOptions {
+    /** Additional CSS classes for the viewport, including the class required by the theme. */
+    ClassNames: string[];
+    /** Enable horizontal scrolling. Defaults to `true`. */
+    Horizontal?: boolean;
+    /** Enable vertical scrolling. Defaults to `true`. */
+    Vertical?: boolean;
+    /** Use native scroll bars. Defaults to `false`. */
+    Native?: boolean;
+    /** Adjustment for the position and size of the horizontal scroll bar. */
+    HorizontalAdjustment?: ScrollbarAdjustment;
+    /** Adjustment for the position and size of the vertical scroll bar. */
+    VerticalAdjustment?: ScrollbarAdjustment;
+}
+
+/** Components with their registered viewports. */
+const scrollableViewports = new WeakMap<ScrollableTarget, { viewport: ScrollContainer; detach: () => void; }>(); // eslint-disable-line jsdoc/require-jsdoc
+
+/**
+ * A convenience function to give a component a scroll viewport while preserving its type, children
+ * and child API. The function works as follows:
+ *
+ * - A `ScrollContainer` instance is created.
+ * - The outer DOM element of the `ScrollContainer` instance is attached to the current DOM target
+ *   for `target`'s children.
+ * - All other DOM children of `target` are moved to the inner DOM element of the `ScrollContainer`
+ *   instance.
+ * - `target` is returned, now with a scrollable viewport.
+ *
+ * From the perspective of the caller `target` is still the same component (it is) and it behaves
+ * almost exactly like before, so adding and removing children works like it did before. Even for
+ * the children of `target` nothing has changed, they are still children of `target` and not of the
+ * `ScrollContainer` instance. One way to detect that a scrollable viewport has been added is to
+ * inspect the DOM structure of `target`. There are, however, two major differences: children are
+ * now displayed within a scrollable viewport and CSS selectors for children most likely need to be
+ * updated.
+ *
+ * Due to the way all this happens behind the scenes great care must be taken when using this
+ * function, see 'Notes'.
+ *
+ * __Notes:__
+ *
+ * - The host must allow a `div` as its child. Using this with, for example, a `Span` component is
+ *   technically possible but leads to invalid HTML.
+ * - The types of components that can be used as `target` are limited. Usually simple block
+ *   containers like `Div` or `Section` are suitable, but other block containers like `Ul` or `Ol`
+ *   are not since their inner content model would be destroyed(!).
+ * - Components based on `AElementComponentWithInternalUI` also can't be used since they manage
+ *   their inner DOM tree in a way that would be destroyed by this function. If such components are
+ *   to be made scrollable, use `ScrollContainer` directly in `buildUI()`.
+ * - The host should always give the viewport an explicit size (like it is necessary in most cases
+ *   with `ScrollContainer` itself).
+ * - Supply the CSS class required by the theme (such as `scroll-container` or
+ *   `vts-scroll-container`) in `options.ClassNames`. The viewport always has the
+ *   `scrollable-viewport` class.
+ * - The function is (of course) not suitable for components that are already scrollable (like
+ *   `ScrollContainer` itself).
+ * - Calling `scrollable()` again when `target` already has a scrollable viewport, does nothing.
+ * - Use {@link getScrollContainer()} to configure the viewport after it has been attached.
+ * - {@link unscrollable()} can be used to remove the scroll viewport and restore the original DOM
+ *   structure of `target`.
+ *
+ * In the vast majority of cases the correct usage is to use `scrollable()` on an existing or new
+ * `Div` instance (or comparable) and then use this instance just like other components.
+ * @example
+ * ```ts
+ * const myDiv = scrollable(new Div(), {
+ *   ClassNames: ["vts-scroll-container", "my-scrollable-div"],
+ *   Native: true,
+ * });
+ * myDiv
+ *   .style({ blockSize: "12rem" })
+ *   .append(
+ *     new P("This is a paragraph in a scrollable div.")
+ *       .style({ blockSize: "20rem" }),
+ *   );
+ * ```
+ * @param target The component to make scrollable.
+ * @param options Initial settings for the viewport. Omit to use the `ScrollContainer` defaults.
+ * @throws {Error} If the component is already disposed of.
+ * @see {@link AElementComponentWithChildren.attachChildrenViewport()}
+ * @returns `target` (the same component).
+ */
+export function scrollable<T extends ScrollableTarget>(target: T, options?: ScrollableOptions): T {
+    if (scrollableViewports.has(target)) {
+        return target;
+    }
+    if (target.Disposed) {
+        throw new Error("Cannot make a disposed component scrollable.");
+    }
+    const viewport = new ScrollContainer(
+        options?.Horizontal,
+        options?.Vertical,
+        options?.Native,
+        options?.HorizontalAdjustment,
+        options?.VerticalAdjustment
+    ).addClass("scrollable-viewport", ...(options?.ClassNames ?? []));
+    try {
+        const detach = target.attachChildrenViewport(viewport.DOM, viewport.Content.DOM, () => {
+            scrollableViewports.delete(target);
+            viewport.dispose();
+        });
+        scrollableViewports.set(target, { viewport, detach }); // eslint-disable-line jsdoc/require-jsdoc
+    } catch (error) {
+        viewport.dispose();
+        throw error;
+    }
+    return target;
+}
+
+/**
+ * Get the viewport attached by {@link scrollable()} to configure its scrolling behavior.
+ * Use the target's child API to manage content and {@link unscrollable()} to detach the viewport.
+ * @param target The component to look up.
+ * @returns The attached `ScrollContainer`, or `undefined` if no viewport is attached.
+ */
+export function getScrollContainer(target: ScrollableTarget): ScrollContainer | undefined {
+    return scrollableViewports.get(target)?.viewport;
+}
+
+/**
+ * Remove the scroll viewport and restore the current content to its original DOM target. The
+ * function does nothing, if `target` does not have a scroll viewport.
+ * @param target The component previously passed to `scrollable()`.
+ * @see {@link scrollable()}
+ * @returns `target` (the same component).
+ */
+export function unscrollable<T extends ScrollableTarget>(target: T): T {
+    scrollableViewports.get(target)?.detach();
+    return target;
+}
 
 /**
  * Factory for `ScrollContainer` components.
