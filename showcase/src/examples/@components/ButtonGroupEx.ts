@@ -1,4 +1,4 @@
-import { Orientation } from "@vanilla-ts/core";
+import { Orientation, TooltipPosition } from "@vanilla-ts/core";
 import { Code, P } from "@vanilla-ts/dom";
 import { ButtonGroup, SelectionMode } from "../../../../src/ButtonGroup.js";
 import { IconButton } from "../../../../src/IconButton.js";
@@ -33,7 +33,7 @@ import { Code, P } from "@vanilla-ts/dom";
 
 const alignmentValue = new Code("left");
 const formattingValue = new Code("none");
-new P(
+const preview = new P(
     "Lorem ipsum ut wisi enim ad minim veniam, quis nostrud exerci ullamcorper "
     + "suscipit ut aliquip ex ea commodo consequat. Duis autem vel eum iriure "
     + "dolor in vulputate velit esse molestie consequat, vel illum dolore eu "
@@ -46,7 +46,7 @@ new P(
 });
 
 function iconButton(icon: string, label: string, value: string): IconButton {
-    const button = new IconButton({ IconStart: icon, Title: label })
+    const button = new IconButton({ IconStart: icon, Tooltip: [label] })
         .addClass("icon-button", "regular")
         .attrib("aria-label", label)
         .value(value);
@@ -55,9 +55,9 @@ function iconButton(icon: string, label: string, value: string): IconButton {
 }
 
 const clipboard = new ButtonGroup([
-    this.#iconButton("content_cut", "Cut", "cut"),
-    this.#iconButton("content_copy", "Copy", "copy"),
-    this.#iconButton("content_paste", "Paste", "paste")
+    iconButton("content_cut", "Cut", "cut"),
+    iconButton("content_copy", "Copy", "copy"),
+    iconButton("content_paste", "Paste", "paste")
 ])
     .addClass("button-group")
     .attrib("aria-label", "Clipboard commands");
@@ -205,13 +205,28 @@ export class ButtonGroupEx extends BaseExample {
             this.properties(
                 $.labeledCheckbox("Vertical clipboard group")
                     .checked(clipboard.Orientation === Orientation.VERTICAL || clipboard.Orientation === Orientation.ARIA_VERTICAL)
-                    .on("checked", event => clipboard.orientation(event.$.Checked ? Orientation.VERTICAL : Orientation.HORIZONTAL)),
+                    .on("checked", event => {
+                        clipboard.orientation(event.$.Checked ? Orientation.VERTICAL : Orientation.HORIZONTAL);
+                        for (const btn of clipboard.Children) {
+                            btn.TooltipPosition = TooltipPosition.END_CENTER;
+                        }
+                    }),
                 $.labeledCheckbox("Vertical text alignment group")
                     .checked(alignment.Orientation === Orientation.VERTICAL || alignment.Orientation === Orientation.ARIA_VERTICAL)
-                    .on("checked", event => alignment.orientation(event.$.Checked ? Orientation.VERTICAL : Orientation.HORIZONTAL)),
+                    .on("checked", event => {
+                        alignment.orientation(event.$.Checked ? Orientation.VERTICAL : Orientation.HORIZONTAL);
+                        for (const btn of alignment.Children) {
+                            btn.TooltipPosition = TooltipPosition.END_CENTER;
+                        }
+                    }),
                 $.labeledCheckbox("Vertical text formatting group")
                     .checked(formatting.Orientation === Orientation.VERTICAL || formatting.Orientation === Orientation.ARIA_VERTICAL)
-                    .on("checked", event => formatting.orientation(event.$.Checked ? Orientation.VERTICAL : Orientation.HORIZONTAL)),
+                    .on("checked", event => {
+                        formatting.orientation(event.$.Checked ? Orientation.VERTICAL : Orientation.HORIZONTAL);
+                        for (const btn of formatting.Children) {
+                            btn.TooltipPosition = TooltipPosition.END_CENTER;
+                        }
+                    }),
             ),
             this.markdown(example),
             this.markdown(CSS)
@@ -226,7 +241,7 @@ export class ButtonGroupEx extends BaseExample {
      * @returns The configured icon button.
      */
     #iconButton(icon: string, label: string, value: string): IconButton {
-        const button = new IconButton({ IconStart: icon, Title: label })
+        const button = new IconButton({ IconStart: icon, Tooltip: [label] })
             .addClass("icon-button", "regular")
             .attrib("aria-label", label)
             .value(value);
