@@ -197,8 +197,8 @@ export class ScrollContainer<Child extends FlowContent = FlowContent, EventMap e
             //
             if (this.#_native) {
                 this.#draggingThumb?.removeEventListener("pointermove", this.#fncOnDragThumbPointerMove, this.#passiveTrue);
-                this.#_dom_.removeEventListener("scroll", this.#onScrollListener, this.#passiveTrue);
-                this.#_dom_.removeEventListener("scroll", this.#onScrollEndListener, this.#passiveTrue);
+                this.#scrollable.removeEventListener("scroll", this.#onScrollListener, this.#passiveTrue);
+                this.#scrollable.removeEventListener("scroll", this.#onScrollEndListener, this.#passiveTrue);
                 this.#hBarOverlay.remove();
                 this.#vBarOverlay.remove();
                 this.#_dom_.classList.add("native");
@@ -679,6 +679,9 @@ export class ScrollContainer<Child extends FlowContent = FlowContent, EventMap e
             event.preventDefault();
             event.stopImmediatePropagation();
             setTimeout(() => {
+                if (this.Disposed) {
+                    return;
+                }
                 this.#dragging = false;
                 this.#draggingThumb!.removeEventListener("pointermove", this.#fncOnDragThumbPointerMove, this.#passiveTrue);
                 this.#draggingThumb!.releasePointerCapture(event.pointerId);
@@ -787,8 +790,11 @@ export class ScrollContainer<Child extends FlowContent = FlowContent, EventMap e
 
     /** @inheritdoc */
     protected override clearOwner(): void {
+        clearTimeout(this.#onScrollEndTimeout);
+        this.#isPointerDown = false;
         this.#mutationObserver.disconnect();
         this.#resizeObserver.disconnect();
+        this.#adjustmentResizeObserver.disconnect();
         this.#scrollable.removeEventListener("scroll", this.#onScrollListener, this.#passiveTrue);
         this.#scrollable.removeEventListener("scroll", this.#onScrollEndListener, this.#passiveTrue);
         this.#hBar.removeEventListener("pointerdown", this.#fncOnScrollBarPointerDown);
