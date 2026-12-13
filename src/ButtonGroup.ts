@@ -1,5 +1,5 @@
-import { AriaOrientationAttr, arrowKeyFocusCycle, ComponentFactory, DefaultEventMap, mixinDOMProperties, Orientation, OrientationAttr, ValueEvent } from "@vanilla-ts/core";
-import { Button, Div, PressedEvent } from "@vanilla-ts/dom";
+import { AriaOrientationAttr, arrowKeyFocusCycle, ComponentFactory, DefaultEventMap, ElementComponentWithChildren, mixinDOMProperties, Orientation, OrientationAttr, ValueEvent } from "@vanilla-ts/core";
+import { Button, PressedEvent } from "@vanilla-ts/dom";
 import { IconButton } from "./IconButton.js";
 
 
@@ -139,7 +139,7 @@ export enum GroupRole {
  *   do not emit it, but changes made before a pending user interaction is processed may affect its
  *   payload or suppress the event. Use `Values` to read the normalized result of user interactions.
  */
-export class ButtonGroup<EventMap extends ButtonGroupEventMap = ButtonGroupEventMap> extends Div<Button | IconButton, EventMap> { // eslint-disable-line @typescript-eslint/no-unsafe-declaration-merging
+export class ButtonGroup<EventMap extends ButtonGroupEventMap = ButtonGroupEventMap> extends ElementComponentWithChildren<HTMLDivElement, Button | IconButton, EventMap> { // eslint-disable-line @typescript-eslint/no-unsafe-declaration-merging
     #groupRole: GroupRole;
     #selectionMode: SelectionMode;
     #mutationObserver: MutationObserver;
@@ -158,7 +158,7 @@ export class ButtonGroup<EventMap extends ButtonGroupEventMap = ButtonGroupEvent
      * @param groupRole The semantic role and keyboard behavior. Default: `GroupRole.Toolbar`.
      */
     constructor(buttons: (Button | IconButton)[], selectionMode: SelectionMode = SelectionMode.SINGLE_REQUIRED, orientation: Orientation = Orientation.HORIZONTAL, groupRole: GroupRole = GroupRole.Toolbar) {
-        super();
+        super("div");
         this.DOM.addEventListener("pressed", this.#onPressedFnc);
         this.DOM.addEventListener("keydown", this.#onKeyDownFnc);
         this.DOM.addEventListener("focusin", this.#onFocusInFnc);
@@ -293,6 +293,14 @@ export class ButtonGroup<EventMap extends ButtonGroupEventMap = ButtonGroupEvent
         }
         this.#normalizeSelection();
         return this;
+    }
+
+    /**
+     * Get all buttons of this button group. Equivalent to `<buttongroup>Children` but with a more
+     * descriptive name.
+     */
+    public get Buttons(): (Button | IconButton)[] {
+        return this.Children;
     }
 
     /**
@@ -505,7 +513,7 @@ export class ButtonGroup<EventMap extends ButtonGroupEventMap = ButtonGroupEvent
 }
 
 // Augment the class with the orientation API supplied by mixinDOMProperties().
-export interface ButtonGroup<EventMap extends ButtonGroupEventMap = ButtonGroupEventMap> extends Div<Button | IconButton, EventMap>, // eslint-disable-line jsdoc/require-jsdoc
+export interface ButtonGroup<EventMap extends ButtonGroupEventMap = ButtonGroupEventMap> extends ElementComponentWithChildren<HTMLDivElement, Button | IconButton, EventMap>, // eslint-disable-line jsdoc/require-jsdoc
     OrientationAttr<HTMLDivElement, EventMap> { }
 
 /**
