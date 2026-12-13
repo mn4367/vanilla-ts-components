@@ -91,6 +91,12 @@ button.regular {
         z-index: 10;
     }
 }
+hr {
+    inline-size: 100%;
+    border: none;
+    block-size: var(--1px);
+    background: var(--border-color);
+}
 /* #endregion */
 
 /* #region Disabled */
@@ -110,6 +116,10 @@ div.disabled,
 div[disabled],
 em.disabled,
 em[disabled],
+figcaption.disabled,
+figcaption[disabled],
+figure.disabled,
+figure[disabled],
 footer.disabled,
 footer[disabled],
 h1.disabled,
@@ -150,15 +160,11 @@ ul.disabled,
 ul[disabled] {
     color: var(--font-disabled-color);
 }
+*.disabled img,
+*[disabled] img,
 img.disabled,
 img[disabled] {
     filter: contrast(0.6) opacity(0.8);
-}
-hr {
-    inline-size: 100%;
-    border: none;
-    block-size: var(--1px);
-    background: var(--border-color);
 }
 /* #endregion */
 
