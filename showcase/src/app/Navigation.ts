@@ -30,6 +30,7 @@ import { LabeledTextInputEx } from "../examples/@components/LabeledTextInputEx.j
 import { ComponentMenuEx } from "../examples/@components/MenuEx.js";
 import { RadioButtonGroupEx } from "../examples/@components/RadioButtonGroupEx.js";
 import { ScrollContainerEx } from "../examples/@components/ScrollContainerEx.js";
+import { SplitterEx } from "../examples/@components/SplitterEx.js";
 import { StepperEx } from "../examples/@components/StepperEx.js";
 import { ThrobberEx } from "../examples/@components/ThrobberEx.js";
 import { ComponentFactoriesEx } from "../examples/@core/ComponentFactoriesEx.js";
@@ -52,6 +53,8 @@ import { DialogEx } from "../examples/@dom/DialogEx.js";
 import { DivEx } from "../examples/@dom/DivEx.js";
 import { EmailInputEx } from "../examples/@dom/EmailInputEx.js";
 import { EmEx } from "../examples/@dom/EmEx.js";
+import { FigCaptionEx } from "../examples/@dom/FigCaptionEx.js";
+import { FigureEx } from "../examples/@dom/FigureEx.js";
 import { FooterEx } from "../examples/@dom/FooterEx.js";
 import { FragmentEx } from "../examples/@dom/FragmentEx.js";
 import { HeaderEx } from "../examples/@dom/HeaderEx.js";
@@ -120,6 +123,8 @@ export const NAVIGATION_TARGETS = [
     "#@dom/Div",
     "#@dom/Em",
     "#@dom/EmailInput",
+    "#@dom/FigCaption",
+    "#@dom/Figure",
     "#@dom/Footer",
     "#@dom/Fragment",
     "#@dom/Header",
@@ -222,6 +227,8 @@ let dialogEx: DialogEx;
 let divEx: DivEx;
 let emEx: EmEx;
 let emailInputEx: EmailInputEx;
+let figCaptionEx: FigCaptionEx;
+let figureEx: FigureEx;
 let footerEx: FooterEx;
 let fragmentEx: FragmentEx;
 let headerEx: HeaderEx;
@@ -284,6 +291,7 @@ let labeledTextInputEx: LabeledTextInputEx;
 let componentMenuEx: ComponentMenuEx;
 let radioButtonGroupEx: RadioButtonGroupEx;
 let scrollContainerEx: ScrollContainerEx;
+let splitterEx: SplitterEx;
 let stepperEx: StepperEx;
 let throbberEx: ThrobberEx;
 
@@ -371,6 +379,12 @@ export function navigateTo(target: NAVIGATION_TARGET, sender?: IElementComponent
             break;
         case "#@dom/EmailInput":
             example = emailInputEx ??= new EmailInputEx();
+            break;
+        case "#@dom/FigCaption":
+            example = figCaptionEx ??= new FigCaptionEx();
+            break;
+        case "#@dom/Figure":
+            example = figureEx ??= new FigureEx();
             break;
         case "#@dom/Footer":
             example = footerEx ??= new FooterEx();
@@ -561,6 +575,7 @@ export function navigateTo(target: NAVIGATION_TARGET, sender?: IElementComponent
             example = scrollContainerEx ??= new ScrollContainerEx();
             break;
         case "#@components/Splitter":
+            example = splitterEx ??= new SplitterEx();
             break;
         case "#@components/StdDialog":
             break;
