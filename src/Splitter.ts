@@ -127,6 +127,12 @@ export type SplitterOptions = {
      * that does not change its appearance when the window is resized while percentage based values
      * are more suitable for grids that resize their grid elements proportionally.
      *
+     * If the minimum size of an area exceeds its fixed size, the area temporarily grows to
+     * accommodate the minimum size while retaining its explicitly set size. Once the minimum size
+     * falls below or equals the fixed size again, the area returns to its explicitly set size. This
+     * behavior can be observed when resizing a splitter with a fixed active area size and a
+     * percentage-based minimum size.
+     *
      * The following CSS length units can be used:
      *
      * - Percentage values.
@@ -263,6 +269,18 @@ export class SplitterResizeEvent extends ACustomComponentEvent<"splitter-resize"
     }
 }
 
+/** Custom 'splitter-geometry-changed' event for `Splitter`. */
+export class SplitterGeometryChangedEvent extends ACustomComponentEvent<"splitter-geometry-changed", Splitter> {
+    /**
+     * Notify listeners after the splitter geometry has changed. This event is only informative, it
+     * cannot be prevented by calling `preventDefault()`.
+     * @param sender The splitter whose geometry changed.
+     */
+    constructor(sender: Splitter) {
+        super("splitter-geometry-changed", sender, undefined, DEFAULT_EVENT_INIT_DICT);
+    }
+}
+
 /** Custom 'splitter-options' event for `Splitter`. */
 export class SplitterOptionsEvent extends ACustomComponentEvent<"splitter-options", Splitter, {
     /** The new options for the splitter. */
@@ -305,6 +323,13 @@ export interface SplitterEventMap extends DefaultEventMap {
      * calling `preventDefault()`.
      */
     "splitter-resize": SplitterResizeEvent;
+    /**
+     * Fired when the initial geometry is available or the measured geometry has changed. The
+     * current is available via `event.$.Sender.Geometry`. Changes are reported at most once per
+     * animation frame, including while dragging the handle. This event is only informative, it
+     * cannot be prevented by calling `preventDefault()`.
+     */
+    "splitter-geometry-changed": SplitterGeometryChangedEvent;
     /**
      * A splitter area has been collapsed. This event is only informative, it cannot be prevented by
      * calling `preventDefault()`.
@@ -366,6 +391,8 @@ export class Splitter<EventMap extends SplitterEventMap = SplitterEventMap> exte
     protected resizeAreaSize = 0;
     protected resizeObserver: ResizeObserver;
     protected resizeFrame?: number;
+    protected geometryFrame?: number;
+    protected reportedGeometry?: SplitterGeometry;
     protected isRTL: boolean;
     protected geometry: SplitterGeometry = { Horizontal: true, Start: new DOMRect(), StartMinSize: 0, StartPercentage: 0, End: new DOMRect(), EndMinSize: 0, EndPercentage: 0 }; // eslint-disable-line jsdoc/require-jsdoc
     protected listenerOptions: AddEventListenerOptions = { passive: false, capture: true }; // eslint-disable-line jsdoc/require-jsdoc
@@ -595,13 +622,62 @@ export class Splitter<EventMap extends SplitterEventMap = SplitterEventMap> exte
         if (!this.isVisible()) {
             return;
         }
-        this.geometry.Horizontal = this._options.Horizontal!;
-        this.geometry.Start = getClientRect(this._start.DOM);
-        this.geometry.StartMinSize = this.startMinSize;
-        this.geometry.StartPercentage = this._start.DOM[this.clientSizeProp] / this._dom[this.clientSizeProp] * 100;
-        this.geometry.End = getClientRect(this._end.DOM);
-        this.geometry.EndMinSize = this.endMinSize;
-        this.geometry.EndPercentage = (this._dom[this.clientSizeProp] - this._handle.DOM[this.clientSizeProp] - this._start.DOM[this.clientSizeProp]) / this._dom[this.clientSizeProp] * 100;
+        this.geometry = this.getCurrentGeometry();
+        this.scheduleGeometryChange();
+    }
+
+    /**
+     * Measure both areas using the current splitter orientation.
+     * @returns A new snapshot of the splitter geometry.
+     */
+    protected getCurrentGeometry(): SplitterGeometry {
+        const size = this._dom[this.clientSizeProp];
+        return {
+            /* eslint-disable jsdoc/require-jsdoc */
+            Horizontal: this._options.Horizontal!,
+            Start: getClientRect(this._start.DOM),
+            StartMinSize: this.startMinSize,
+            StartPercentage: size ? this._start.DOM[this.clientSizeProp] / size * 100 : 0,
+            End: getClientRect(this._end.DOM),
+            EndMinSize: this.endMinSize,
+            EndPercentage: size ? this._end.DOM[this.clientSizeProp] / size * 100 : 0
+            /* eslint-enable */
+        };
+    }
+
+    /**
+     * Compares two geometry snapshots.
+     * @param a Previously reported geometry.
+     * @param b Current geometry.
+     * @returns `true` if all measured values are equal.
+     */
+    protected equalGeometry(a: SplitterGeometry, b: SplitterGeometry): boolean {
+        const sameRect = (r: DOMRect, s: DOMRect) => // eslint-disable-line jsdoc/require-jsdoc
+            r.x === s.x && r.y === s.y && r.width === s.width && r.height === s.height;
+        return a.Horizontal === b.Horizontal &&
+            sameRect(a.Start, b.Start) && sameRect(a.End, b.End) &&
+            a.StartMinSize === b.StartMinSize && a.EndMinSize === b.EndMinSize &&
+            a.StartPercentage === b.StartPercentage && a.EndPercentage === b.EndPercentage;
+    }
+
+    /** Coalesce changes and measure pointer moves only once per frame. */
+    protected scheduleGeometryChange(): void {
+        if (!this.mountedOnce || this.geometryFrame !== undefined || this.Disposed) {
+            return;
+        }
+        this.geometryFrame = requestAnimationFrame(() => {
+            this.geometryFrame = undefined;
+            if (this.Disposed || !this.isVisible()) {
+                return;
+            }
+            if (this.resizing) {
+                this.geometry = this.getCurrentGeometry();
+            }
+            if (!this.reportedGeometry || !this.equalGeometry(this.reportedGeometry, this.geometry)) {
+                this.reportedGeometry = this.geometry;
+                this.emit(new SplitterGeometryChangedEvent(this));
+            }
+        });
     }
 
     /**
@@ -668,7 +744,12 @@ export class Splitter<EventMap extends SplitterEventMap = SplitterEventMap> exte
     }
 
     /**
-     * Set the current minimum sizes of all parts.
+     * Set the current minimum sizes of all parts.\
+     * __Note:__ If the minimum size of an area exceeds its fixed size, the area temporarily
+     * grows to accommodate the minimum size while retaining its explicitly set size.
+     * Once the minimum size falls below or equals the fixed size again, the area returns
+     * to its explicitly set size. This behavior can be observed when resizing a splitter
+     * with a fixed active area size and a percentage-based minimum size.
      */
     protected setMinSizes(): void {
         if (!this.isVisible()) {
@@ -676,20 +757,22 @@ export class Splitter<EventMap extends SplitterEventMap = SplitterEventMap> exte
             this._end.style(this.minSizeProp, this._options.EndMinSize);
             return;
         }
-        const prevStartMinSize = this.startMinSize;
-        const prevEndMinSize = this.endMinSize;
+        // Comment lines below marked with * contain code with an alternative approach that updates
+        // the minimum size permanently.
+        //* const prevStartMinSize = this.startMinSize;
+        //* const prevEndMinSize = this.endMinSize;
         this.getAreaMinSizes();
         this._start.style(this.minSizeProp, this._options.StartMinSize);
         this._end.style(this.minSizeProp, this._options.EndMinSize);
         this.setSplitterMinSize();
-        // Update the style of the active area if one of the minimum sizes has become larger. Only
-        // necessary if resizing is based on absolute values.
-        if (this.activeAreaFixed && (this.startMinSize > prevStartMinSize || this.endMinSize > prevEndMinSize)) {
-            this.activeArea.style(
-                this.sizeProp,
-                <string>getComputedStyle(this.activeArea.DOM)[this.sizeProp]
-            );
-        }
+        //* Update the style of the active area if one of the minimum sizes has become larger. Only
+        //* necessary if resizing is based on absolute values.
+        //* if (this.activeAreaFixed && (this.startMinSize > prevStartMinSize || this.endMinSize > prevEndMinSize)) {
+        //*     this.activeArea.style(
+        //*         this.sizeProp,
+        //*         <string>getComputedStyle(this.activeArea.DOM)[this.sizeProp]
+        //*     );
+        //* }
         this.updateGeometry();
     }
 
@@ -887,6 +970,7 @@ export class Splitter<EventMap extends SplitterEventMap = SplitterEventMap> exte
                 } finally {
                     this.clearInitialVisibility();
                 }
+                this.updateGeometry();
             }
         });
     }
@@ -974,6 +1058,7 @@ export class Splitter<EventMap extends SplitterEventMap = SplitterEventMap> exte
                     ? newSize + "px"
                     : newSize / this._dom[this.clientSizeProp] * 100 + "%"
             );
+            this.scheduleGeometryChange();
         } else {
             this.onResizeEnd();
         }
@@ -1100,6 +1185,8 @@ export class Splitter<EventMap extends SplitterEventMap = SplitterEventMap> exte
         this.debouncedSplitterCancel();
         this.resizeFrame !== undefined && cancelAnimationFrame(this.resizeFrame);
         this.resizeFrame = undefined;
+        this.geometryFrame !== undefined && cancelAnimationFrame(this.geometryFrame);
+        this.geometryFrame = undefined;
         this.recordedChanges.length = 0;
         this.clearInitialVisibility();
         super.dispose();
