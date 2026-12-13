@@ -510,6 +510,25 @@ function getClientRect(elem) {
     return new DOMRect(childRect.left - (parentRect?.left ?? 0), childRect.top - (parentRect?.top ?? 0), elem.offsetWidth, elem.offsetHeight);
 }
 /**
+ * Moves or inserts a DOM node. Uses `moveBefore()` to preserve focus for moves within a DOM tree
+ * where supported. Uses `insertBefore()` for document fragments, moves between trees, and browsers
+ * without `moveBefore()`.
+ * @param destination The element receiving the node.
+ * @param child The DOM node to move.
+ * @param before The reference node, or `null` to append at the end.
+ * @see https://developer.mozilla.org/en-US/docs/Web/API/Element/moveBefore
+ */
+function moveNode(destination, child, before) {
+    if ("moveBefore" in destination && typeof destination.moveBefore === "function"
+        && child.nodeType !== Node.DOCUMENT_FRAGMENT_NODE
+        && child.getRootNode({ composed: true }) === destination.getRootNode({ composed: true })) { // eslint-disable-line jsdoc/require-jsdoc
+        destination.moveBefore(child, before);
+    }
+    else {
+        destination.insertBefore(child, before);
+    }
+}
+/**
  * A function that returns a string starting with `_` followed by six random alphanumeric
  * characters. The intended use case is to create unique IDs for HTML elements. The characters are
  * chosen out of the range `0` to `9` and `a` to `z` so a result could be `_j9e20f`. This function
@@ -2420,12 +2439,131 @@ class AChildren extends ANodeComponent {
  * Abstract base implementation of a component, *that does allow* adding child components.
  */
 class AElementComponentWithChildren extends AElementComponent {
+    /** Restores the previous DOM target and disposes of the viewport when one is attached. */
+    #detachChildrenViewport;
     static {
         /** Mixin the IChildren implementation (which has to target `this._dom`). */
         mixin(false, AElementComponentWithChildren, AChildren);
     }
     /** @inheritdoc */
     ComponentType = ComponentType.ELEMENT_WITH_CHILDREN;
+    /**
+     * Add a DOM wrapper around this component's content and use an element inside it as the new
+     * destination for child operations.
+     *
+     * The method inserts `root` into the current child DOM target and moves the nodes that were
+     * already there, including text nodes, into `content` in order. The component keeps its child
+     * list and remains the `Parent` of its child components. Using the component's `append()`,
+     * `insert()` and `remove()` methods works as usual. `clear()` empties the content area and
+     * leaves the wrapper in place.
+     *
+     * Calling the returned function moves the current content back to its previous DOM target and
+     * removes the wrapper. This includes any children added while the wrapper was attached. Calling
+     * the returned function again has no effect. Disposing of the component also removes the
+     * wrapper and runs the cleanup callback.
+     *
+     * A component can have one attached viewport at a time. Its child DOM target must allow the
+     * wrapper in its HTML content model. CSS selectors for direct children may need to be updated.
+     *
+     * Besides adding, for example, a scroll area, this can add a toolbar above existing content or
+     * temporarily place the content in a clipped preview. The wrapper supplies the layout and
+     * behavior for those uses.
+     * @param root The wrapper's outer element. It must have no parent and belong to the same
+     * document as the current child DOM target.
+     * @param content An empty element inside `root` that will receive the child DOM nodes.
+     * @param dispose Callback to release wrapper resources, such as listeners or observers. It runs
+     * after the wrapper has been removed. Pass a no-op if no cleanup is needed.
+     * @returns A function that restores the previous child DOM target and removes the wrapper.
+     * @throws {Error} If the component is disposed, has no initialized child DOM target, already
+     * has an attached viewport, or the supplied elements form an invalid wrapper.
+     * @example
+     * ```ts
+     * import { ElementComponentWithChildren } from "@vanilla-ts/core";
+     *
+     * const panel = new ElementComponentWithChildren<HTMLDivElement>("div");
+     * const original = new ElementComponentWithChildren<HTMLParagraphElement>("p")
+     *     .text("This paragraph was already in the panel.");
+     * panel.append(original);
+     *
+     * const wrapper = document.createElement("div");
+     * wrapper.style.cssText = "border: 2px solid #2563eb; padding: 1rem; background: #eff6ff; color: #172554;";
+     * const heading = document.createElement("h2");
+     * heading.textContent = "Attached! Outer blue div with border and this heading were added by attachChildrenViewport().";
+     * const content = document.createElement("div");
+     * wrapper.append(heading, content);
+     *
+     * const add = document.createElement("button");
+     * add.textContent = "Add paragraph";
+     * add.onclick = () => {
+     *     panel.append(new ElementComponentWithChildren<HTMLParagraphElement>("p")
+     *         .text("This paragraph was added through panel.append()."));
+     * };
+     *
+     * const toggle = document.createElement("button");
+     * toggle.textContent = "Show preview frame";
+     * document.body.append(toggle, " ", add, panel.DOM);
+     *
+     * let detach: (() => void) | undefined;
+     * toggle.onclick = () => {
+     *     if (detach) {
+     *         detach(); // The frame disappears. All paragraphs stay in the panel.
+     *         detach = undefined;
+     *         toggle.textContent = "Show preview frame";
+     *     } else {
+     *         // Existing paragraphs move into the frame. New paragraphs appear there too.
+     *         detach = panel.attachChildrenViewport(wrapper, content, () => {});
+     *         toggle.textContent = "Remove preview frame";
+     *     }
+     * };
+     * ```
+     */
+    attachChildrenViewport(root, content, dispose) {
+        const previousTarget = this[IChildren_DOM];
+        if (this.Disposed || !previousTarget || this.#detachChildrenViewport) {
+            throw new Error("Cannot attach a viewport to this component.");
+        }
+        if (root.parentNode || root === content || !root.contains(content) || content.hasChildNodes()
+            || root.ownerDocument !== previousTarget.ownerDocument || root.contains(previousTarget)) {
+            throw new Error("A viewport must be detached and have an empty content element.");
+        }
+        const children = Array.from(previousTarget.childNodes);
+        previousTarget.appendChild(root);
+        this[IChildren_DOM] = content;
+        const detach = () => {
+            if (this.#detachChildrenViewport !== detach) {
+                return;
+            }
+            this[IChildren_DOM] = previousTarget;
+            for (const child of Array.from(content.childNodes)) {
+                moveNode(previousTarget, child, root);
+            }
+            root.remove();
+            this.#detachChildrenViewport = undefined;
+            dispose();
+        };
+        this.#detachChildrenViewport = detach;
+        for (const child of children) {
+            moveNode(content, child, null);
+        }
+        return detach;
+    }
+    /**
+     * The element for direct DOM operations on the component's content. While a viewport is
+     * attached, this is its content element. Otherwise it is the component's own DOM element. For
+     * adding or removing child components the regular `append()`, `insert()`, `remove()` etc.
+     * functions should always be used!
+     */
+    get ChildrenContentDOM() {
+        return this.#detachChildrenViewport ? this[IChildren_DOM] : this._dom;
+    }
+    /** @inheritdoc */
+    get Text() {
+        return this.ChildrenContentDOM.textContent;
+    }
+    /** @inheritdoc */
+    set Text(value) {
+        this.text(value);
+    }
     /**
      * By default, the overridden implementation of `text()` here prevents blindly 'destroying' the
      * content of this component. Instead it clears the component by using `clear()` (which disposes
@@ -2436,7 +2574,7 @@ class AElementComponentWithChildren extends AElementComponent {
      */
     text(text) {
         this.clear();
-        this._dom.textContent = text;
+        this.ChildrenContentDOM.textContent = text;
         return this;
     }
     /** @inheritdoc */
@@ -2498,7 +2636,7 @@ class AElementComponentWithChildren extends AElementComponent {
         phrase.length === 0 // eslint-disable-line @typescript-eslint/no-unused-expressions
             ? undefined
             : phrase.length === 1 && typeof phrase[0] === "string"
-                ? this._dom.textContent = phrase[0]
+                ? this.ChildrenContentDOM.textContent = phrase[0]
                 : this.append(...phrase.map(e => (typeof e === "string" ? new Text$1(e) : e)));
         return this;
     }
@@ -2526,7 +2664,7 @@ class AElementComponentWithChildren extends AElementComponent {
      * @see {@link dispose()}
      */
     clearOwner() {
-        this._dom.replaceChildren();
+        this.ChildrenContentDOM.replaceChildren();
     }
     /**
      * \
@@ -2539,6 +2677,7 @@ class AElementComponentWithChildren extends AElementComponent {
      */
     dispose() {
         this.clear();
+        this.#detachChildrenViewport?.();
         super.dispose();
     }
 }
@@ -4323,7 +4462,8 @@ class Text extends ANodeComponent {
 
 /**
  * A component (`<a>`). Creates a hyperlink to a URL, file, email address, location on the current
- * page or anything else that a URL can address.
+ * page or anything else that a URL can address or alternatively a placeholder when created with
+ * `null`.
  * @see https://developer.mozilla.org/en-US/docs/Web/HTML/Reference/Elements/a
  */
 class A extends ElementComponentWithChildren {
@@ -4331,14 +4471,21 @@ class A extends ElementComponentWithChildren {
     #brand;
     /**
      * Create A component.
-     * @param href The `href` attribute for the `<a>` element.
-     * @param children The content for the `<a>` element. If the length of `children` is `0`, the
-     * content of the `<a>` element will be set to the value of `href`.
+     * @param href The link destination, or `null` to omit the `href` attribute.
+     * @param children The content of the anchor. With no children, a non-null `href` is used as
+     * text.
+     * @example
+     * ```ts
+     * new A(null, "Help") => `<a>Help</a>`
+     * new A(null) => empty `<a></a>`
+     * new A("/help") => `<a href="/help">/help</a>`
+     * new A("/help", "") => `<a href="/help"></a>`
+     * ```
      */
     constructor(href, ...children) {
         super("a");
         this.href(href);
-        children.length === 0
+        children.length === 0 && href !== null
             ? this.append(new Text(href))
             : this.append(...children.map(child => typeof child === "string" ? new Text(child) : child));
     }
@@ -5002,15 +5149,11 @@ class Ul extends ElementComponentWithChildren {
     #brand;
     /**
      * Create Ul component.
-     * @param listItems Unordered list items to be appended to this list.
+     * @param listItems Existing list items or content to wrap in new list items.
      */
     constructor(...listItems) {
         super("ul");
-        listItems && this.append(...listItems.map(e => (e instanceof LiUl
-            ? e
-            : typeof e === "string" || e instanceof ANodeComponent
-                ? new LiUl(e)
-                : e)));
+        this.append(...listItems.map(item => item == null || item instanceof LiUl ? item : new LiUl(item)));
     }
 }
 
@@ -6668,6 +6811,17 @@ class SplitterResizeEvent extends ACustomComponentEvent {
         super("splitter-resize", sender, undefined, DEFAULT_EVENT_INIT_DICT);
     }
 }
+/** Custom 'splitter-geometry-changed' event for `Splitter`. */
+class SplitterGeometryChangedEvent extends ACustomComponentEvent {
+    /**
+     * Notify listeners after the splitter geometry has changed. This event is only informative, it
+     * cannot be prevented by calling `preventDefault()`.
+     * @param sender The splitter whose geometry changed.
+     */
+    constructor(sender) {
+        super("splitter-geometry-changed", sender, undefined, DEFAULT_EVENT_INIT_DICT);
+    }
+}
 /** Custom 'splitter-options' event for `Splitter`. */
 class SplitterOptionsEvent extends ACustomComponentEvent {
     /**
@@ -6730,6 +6884,8 @@ class Splitter extends AElementComponentWithInternalUI {
     resizeAreaSize = 0;
     resizeObserver;
     resizeFrame;
+    geometryFrame;
+    reportedGeometry;
     isRTL;
     geometry = { Horizontal: true, Start: new DOMRect(), StartMinSize: 0, StartPercentage: 0, End: new DOMRect(), EndMinSize: 0, EndPercentage: 0 }; // eslint-disable-line jsdoc/require-jsdoc
     listenerOptions = { passive: false, capture: true }; // eslint-disable-line jsdoc/require-jsdoc
@@ -6943,13 +7099,59 @@ class Splitter extends AElementComponentWithInternalUI {
         if (!this.isVisible()) {
             return;
         }
-        this.geometry.Horizontal = this._options.Horizontal;
-        this.geometry.Start = getClientRect(this._start.DOM);
-        this.geometry.StartMinSize = this.startMinSize;
-        this.geometry.StartPercentage = this._start.DOM[this.clientSizeProp] / this._dom[this.clientSizeProp] * 100;
-        this.geometry.End = getClientRect(this._end.DOM);
-        this.geometry.EndMinSize = this.endMinSize;
-        this.geometry.EndPercentage = (this._dom[this.clientSizeProp] - this._handle.DOM[this.clientSizeProp] - this._start.DOM[this.clientSizeProp]) / this._dom[this.clientSizeProp] * 100;
+        this.geometry = this.getCurrentGeometry();
+        this.scheduleGeometryChange();
+    }
+    /**
+     * Measure both areas using the current splitter orientation.
+     * @returns A new snapshot of the splitter geometry.
+     */
+    getCurrentGeometry() {
+        const size = this._dom[this.clientSizeProp];
+        return {
+            /* eslint-disable jsdoc/require-jsdoc */
+            Horizontal: this._options.Horizontal,
+            Start: getClientRect(this._start.DOM),
+            StartMinSize: this.startMinSize,
+            StartPercentage: size ? this._start.DOM[this.clientSizeProp] / size * 100 : 0,
+            End: getClientRect(this._end.DOM),
+            EndMinSize: this.endMinSize,
+            EndPercentage: size ? this._end.DOM[this.clientSizeProp] / size * 100 : 0
+            /* eslint-enable */
+        };
+    }
+    /**
+     * Compares two geometry snapshots.
+     * @param a Previously reported geometry.
+     * @param b Current geometry.
+     * @returns `true` if all measured values are equal.
+     */
+    equalGeometry(a, b) {
+        const sameRect = (r, s) => // eslint-disable-line jsdoc/require-jsdoc
+         r.x === s.x && r.y === s.y && r.width === s.width && r.height === s.height;
+        return a.Horizontal === b.Horizontal &&
+            sameRect(a.Start, b.Start) && sameRect(a.End, b.End) &&
+            a.StartMinSize === b.StartMinSize && a.EndMinSize === b.EndMinSize &&
+            a.StartPercentage === b.StartPercentage && a.EndPercentage === b.EndPercentage;
+    }
+    /** Coalesce changes and measure pointer moves only once per frame. */
+    scheduleGeometryChange() {
+        if (!this.mountedOnce || this.geometryFrame !== undefined || this.Disposed) {
+            return;
+        }
+        this.geometryFrame = requestAnimationFrame(() => {
+            this.geometryFrame = undefined;
+            if (this.Disposed || !this.isVisible()) {
+                return;
+            }
+            if (this.resizing) {
+                this.geometry = this.getCurrentGeometry();
+            }
+            if (!this.reportedGeometry || !this.equalGeometry(this.reportedGeometry, this.geometry)) {
+                this.reportedGeometry = this.geometry;
+                this.emit(new SplitterGeometryChangedEvent(this));
+            }
+        });
     }
     /**
      * Get and store the current minimum sizes in pixels of both areas and also the size of the
@@ -7014,7 +7216,12 @@ class Splitter extends AElementComponentWithInternalUI {
         this.updateGeometry();
     }
     /**
-     * Set the current minimum sizes of all parts.
+     * Set the current minimum sizes of all parts.\
+     * __Note:__ If the minimum size of an area exceeds its fixed size, the area temporarily
+     * grows to accommodate the minimum size while retaining its explicitly set size.
+     * Once the minimum size falls below or equals the fixed size again, the area returns
+     * to its explicitly set size. This behavior can be observed when resizing a splitter
+     * with a fixed active area size and a percentage-based minimum size.
      */
     setMinSizes() {
         if (!this.isVisible()) {
@@ -7022,17 +7229,22 @@ class Splitter extends AElementComponentWithInternalUI {
             this._end.style(this.minSizeProp, this._options.EndMinSize);
             return;
         }
-        const prevStartMinSize = this.startMinSize;
-        const prevEndMinSize = this.endMinSize;
+        // Comment lines below marked with * contain code with an alternative approach that updates
+        // the minimum size permanently.
+        //* const prevStartMinSize = this.startMinSize;
+        //* const prevEndMinSize = this.endMinSize;
         this.getAreaMinSizes();
         this._start.style(this.minSizeProp, this._options.StartMinSize);
         this._end.style(this.minSizeProp, this._options.EndMinSize);
         this.setSplitterMinSize();
-        // Update the style of the active area if one of the minimum sizes has become larger. Only
-        // necessary if resizing is based on absolute values.
-        if (this.activeAreaFixed && (this.startMinSize > prevStartMinSize || this.endMinSize > prevEndMinSize)) {
-            this.activeArea.style(this.sizeProp, getComputedStyle(this.activeArea.DOM)[this.sizeProp]);
-        }
+        //* Update the style of the active area if one of the minimum sizes has become larger. Only
+        //* necessary if resizing is based on absolute values.
+        //* if (this.activeAreaFixed && (this.startMinSize > prevStartMinSize || this.endMinSize > prevEndMinSize)) {
+        //*     this.activeArea.style(
+        //*         this.sizeProp,
+        //*         <string>getComputedStyle(this.activeArea.DOM)[this.sizeProp]
+        //*     );
+        //* }
         this.updateGeometry();
     }
     /**
@@ -7224,6 +7436,7 @@ class Splitter extends AElementComponentWithInternalUI {
                 finally {
                     this.clearInitialVisibility();
                 }
+                this.updateGeometry();
             }
         });
     }
@@ -7303,6 +7516,7 @@ class Splitter extends AElementComponentWithInternalUI {
             this.activeArea.style(this.sizeProp, this.activeAreaFixed
                 ? newSize + "px"
                 : newSize / this._dom[this.clientSizeProp] * 100 + "%");
+            this.scheduleGeometryChange();
         }
         else {
             this.onResizeEnd();
@@ -7418,6 +7632,8 @@ class Splitter extends AElementComponentWithInternalUI {
         this.debouncedSplitterCancel();
         this.resizeFrame !== undefined && cancelAnimationFrame(this.resizeFrame);
         this.resizeFrame = undefined;
+        this.geometryFrame !== undefined && cancelAnimationFrame(this.geometryFrame);
+        this.geometryFrame = undefined;
         this.recordedChanges.length = 0;
         this.clearInitialVisibility();
         super.dispose();

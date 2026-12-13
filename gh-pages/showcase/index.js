@@ -577,6 +577,25 @@
             && (point.y <= rect.bottom);
     }
     /**
+     * Moves or inserts a DOM node. Uses `moveBefore()` to preserve focus for moves within a DOM tree
+     * where supported. Uses `insertBefore()` for document fragments, moves between trees, and browsers
+     * without `moveBefore()`.
+     * @param destination The element receiving the node.
+     * @param child The DOM node to move.
+     * @param before The reference node, or `null` to append at the end.
+     * @see https://developer.mozilla.org/en-US/docs/Web/API/Element/moveBefore
+     */
+    function moveNode(destination, child, before) {
+        if ("moveBefore" in destination && typeof destination.moveBefore === "function"
+            && child.nodeType !== Node.DOCUMENT_FRAGMENT_NODE
+            && child.getRootNode({ composed: true }) === destination.getRootNode({ composed: true })) { // eslint-disable-line jsdoc/require-jsdoc
+            destination.moveBefore(child, before);
+        }
+        else {
+            destination.insertBefore(child, before);
+        }
+    }
+    /**
      * A function that returns a string starting with `_` followed by six random alphanumeric
      * characters. The intended use case is to create unique IDs for HTML elements. The characters are
      * chosen out of the range `0` to `9` and `a` to `z` so a result could be `_j9e20f`. This function
@@ -2466,12 +2485,131 @@
      * Abstract base implementation of a component, *that does allow* adding child components.
      */
     class AElementComponentWithChildren extends AElementComponent {
+        /** Restores the previous DOM target and disposes of the viewport when one is attached. */
+        #detachChildrenViewport;
         static {
             /** Mixin the IChildren implementation (which has to target `this._dom`). */
             mixin(false, AElementComponentWithChildren, AChildren);
         }
         /** @inheritdoc */
         ComponentType = ComponentType.ELEMENT_WITH_CHILDREN;
+        /**
+         * Add a DOM wrapper around this component's content and use an element inside it as the new
+         * destination for child operations.
+         *
+         * The method inserts `root` into the current child DOM target and moves the nodes that were
+         * already there, including text nodes, into `content` in order. The component keeps its child
+         * list and remains the `Parent` of its child components. Using the component's `append()`,
+         * `insert()` and `remove()` methods works as usual. `clear()` empties the content area and
+         * leaves the wrapper in place.
+         *
+         * Calling the returned function moves the current content back to its previous DOM target and
+         * removes the wrapper. This includes any children added while the wrapper was attached. Calling
+         * the returned function again has no effect. Disposing of the component also removes the
+         * wrapper and runs the cleanup callback.
+         *
+         * A component can have one attached viewport at a time. Its child DOM target must allow the
+         * wrapper in its HTML content model. CSS selectors for direct children may need to be updated.
+         *
+         * Besides adding, for example, a scroll area, this can add a toolbar above existing content or
+         * temporarily place the content in a clipped preview. The wrapper supplies the layout and
+         * behavior for those uses.
+         * @param root The wrapper's outer element. It must have no parent and belong to the same
+         * document as the current child DOM target.
+         * @param content An empty element inside `root` that will receive the child DOM nodes.
+         * @param dispose Callback to release wrapper resources, such as listeners or observers. It runs
+         * after the wrapper has been removed. Pass a no-op if no cleanup is needed.
+         * @returns A function that restores the previous child DOM target and removes the wrapper.
+         * @throws {Error} If the component is disposed, has no initialized child DOM target, already
+         * has an attached viewport, or the supplied elements form an invalid wrapper.
+         * @example
+         * ```ts
+         * import { ElementComponentWithChildren } from "@vanilla-ts/core";
+         *
+         * const panel = new ElementComponentWithChildren<HTMLDivElement>("div");
+         * const original = new ElementComponentWithChildren<HTMLParagraphElement>("p")
+         *     .text("This paragraph was already in the panel.");
+         * panel.append(original);
+         *
+         * const wrapper = document.createElement("div");
+         * wrapper.style.cssText = "border: 2px solid #2563eb; padding: 1rem; background: #eff6ff; color: #172554;";
+         * const heading = document.createElement("h2");
+         * heading.textContent = "Attached! Outer blue div with border and this heading were added by attachChildrenViewport().";
+         * const content = document.createElement("div");
+         * wrapper.append(heading, content);
+         *
+         * const add = document.createElement("button");
+         * add.textContent = "Add paragraph";
+         * add.onclick = () => {
+         *     panel.append(new ElementComponentWithChildren<HTMLParagraphElement>("p")
+         *         .text("This paragraph was added through panel.append()."));
+         * };
+         *
+         * const toggle = document.createElement("button");
+         * toggle.textContent = "Show preview frame";
+         * document.body.append(toggle, " ", add, panel.DOM);
+         *
+         * let detach: (() => void) | undefined;
+         * toggle.onclick = () => {
+         *     if (detach) {
+         *         detach(); // The frame disappears. All paragraphs stay in the panel.
+         *         detach = undefined;
+         *         toggle.textContent = "Show preview frame";
+         *     } else {
+         *         // Existing paragraphs move into the frame. New paragraphs appear there too.
+         *         detach = panel.attachChildrenViewport(wrapper, content, () => {});
+         *         toggle.textContent = "Remove preview frame";
+         *     }
+         * };
+         * ```
+         */
+        attachChildrenViewport(root, content, dispose) {
+            const previousTarget = this[IChildren_DOM];
+            if (this.Disposed || !previousTarget || this.#detachChildrenViewport) {
+                throw new Error("Cannot attach a viewport to this component.");
+            }
+            if (root.parentNode || root === content || !root.contains(content) || content.hasChildNodes()
+                || root.ownerDocument !== previousTarget.ownerDocument || root.contains(previousTarget)) {
+                throw new Error("A viewport must be detached and have an empty content element.");
+            }
+            const children = Array.from(previousTarget.childNodes);
+            previousTarget.appendChild(root);
+            this[IChildren_DOM] = content;
+            const detach = () => {
+                if (this.#detachChildrenViewport !== detach) {
+                    return;
+                }
+                this[IChildren_DOM] = previousTarget;
+                for (const child of Array.from(content.childNodes)) {
+                    moveNode(previousTarget, child, root);
+                }
+                root.remove();
+                this.#detachChildrenViewport = undefined;
+                dispose();
+            };
+            this.#detachChildrenViewport = detach;
+            for (const child of children) {
+                moveNode(content, child, null);
+            }
+            return detach;
+        }
+        /**
+         * The element for direct DOM operations on the component's content. While a viewport is
+         * attached, this is its content element. Otherwise it is the component's own DOM element. For
+         * adding or removing child components the regular `append()`, `insert()`, `remove()` etc.
+         * functions should always be used!
+         */
+        get ChildrenContentDOM() {
+            return this.#detachChildrenViewport ? this[IChildren_DOM] : this._dom;
+        }
+        /** @inheritdoc */
+        get Text() {
+            return this.ChildrenContentDOM.textContent;
+        }
+        /** @inheritdoc */
+        set Text(value) {
+            this.text(value);
+        }
         /**
          * By default, the overridden implementation of `text()` here prevents blindly 'destroying' the
          * content of this component. Instead it clears the component by using `clear()` (which disposes
@@ -2482,7 +2620,7 @@
          */
         text(text) {
             this.clear();
-            this._dom.textContent = text;
+            this.ChildrenContentDOM.textContent = text;
             return this;
         }
         /** @inheritdoc */
@@ -2544,7 +2682,7 @@
             phrase.length === 0 // eslint-disable-line @typescript-eslint/no-unused-expressions
                 ? undefined
                 : phrase.length === 1 && typeof phrase[0] === "string"
-                    ? this._dom.textContent = phrase[0]
+                    ? this.ChildrenContentDOM.textContent = phrase[0]
                     : this.append(...phrase.map(e => (typeof e === "string" ? new Text$2(e) : e)));
             return this;
         }
@@ -2572,7 +2710,7 @@
          * @see {@link dispose()}
          */
         clearOwner() {
-            this._dom.replaceChildren();
+            this.ChildrenContentDOM.replaceChildren();
         }
         /**
          * \
@@ -2585,6 +2723,7 @@
          */
         dispose() {
             this.clear();
+            this.#detachChildrenViewport?.();
             super.dispose();
         }
     }
@@ -4851,7 +4990,8 @@
 
     /**
      * A component (`<a>`). Creates a hyperlink to a URL, file, email address, location on the current
-     * page or anything else that a URL can address.
+     * page or anything else that a URL can address or alternatively a placeholder when created with
+     * `null`.
      * @see https://developer.mozilla.org/en-US/docs/Web/HTML/Reference/Elements/a
      */
     class A extends ElementComponentWithChildren {
@@ -4859,14 +4999,21 @@
         #brand;
         /**
          * Create A component.
-         * @param href The `href` attribute for the `<a>` element.
-         * @param children The content for the `<a>` element. If the length of `children` is `0`, the
-         * content of the `<a>` element will be set to the value of `href`.
+         * @param href The link destination, or `null` to omit the `href` attribute.
+         * @param children The content of the anchor. With no children, a non-null `href` is used as
+         * text.
+         * @example
+         * ```ts
+         * new A(null, "Help") => `<a>Help</a>`
+         * new A(null) => empty `<a></a>`
+         * new A("/help") => `<a href="/help">/help</a>`
+         * new A("/help", "") => `<a href="/help"></a>`
+         * ```
          */
         constructor(href, ...children) {
             super("a");
             this.href(href);
-            children.length === 0
+            children.length === 0 && href !== null
                 ? this.append(new Text$1(href))
                 : this.append(...children.map(child => typeof child === "string" ? new Text$1(child) : child));
         }
@@ -5717,6 +5864,59 @@
     }
 
     /**
+     * FigCaption component (`<figcaption>`). Represents a caption or legend describing the rest of the
+     * contents of its parent <figure> element, providing the <figure> an accessible name.
+     * @see https://developer.mozilla.org/en-US/docs/Web/HTML/Reference/Elements/figcaption
+     */
+    class FigCaption extends ElementComponentWithChildren {
+        // @ts-expect-error ---
+        #brand;
+        /**
+         * Create FigCaption component.
+         * @param children The content for the `<figcaption>` element.
+         * @throws {TypeError} If a direct child is a `FigCaption`.
+         */
+        constructor(...children) {
+            super("figcaption");
+            if (children.some(child => child instanceof FigCaption)) {
+                throw new TypeError("A <figcaption> cannot contain another <figcaption> as a direct child.");
+            }
+            this.append(...children.map(child => typeof child === "string" ? new Text$1(child) : child));
+        }
+    }
+
+    /**
+     * Figure component (`<figure>`). Represents self-contained content, such as an illustration or a
+     * code listing, with an optional `<figcaption>`.
+     * @see https://developer.mozilla.org/en-US/docs/Web/HTML/Reference/Elements/figure
+     */
+    class Figure extends ElementComponentWithChildren {
+        // @ts-expect-error ---
+        #brand;
+        constructor(...parts) {
+            super("figure");
+            let hasCaption = false;
+            for (const [index, part] of parts.entries()) {
+                if (part instanceof FigCaption) {
+                    if (hasCaption || (index !== 0 && index !== parts.length - 1)) {
+                        throw new TypeError("A <figure> may have at most one caption, as its first or last child.");
+                    }
+                    hasCaption = true;
+                }
+            }
+            this.append(...parts.map(part => typeof part === "string" ? new Text$1(part) : part));
+        }
+        /**
+         * Get the `FigCaption` component belonging to this instance, or `undefined` if there is none.
+         * If this `Figure` instance contains more than one `FigCaption` component (which is an error)
+         * then only the first one is returned.
+         */
+        get Caption() {
+            return this.ElementChildren.find(e => e instanceof FigCaption);
+        }
+    }
+
+    /**
      * Footer component (`<footer>`). Represents a footer for its nearest sectioning ancestor or the
      * document, typically containing authorship, copyright or related information.
      * @see https://developer.mozilla.org/en-US/docs/Web/HTML/Reference/Elements/footer
@@ -6335,15 +6535,11 @@
         #brand;
         /**
          * Create Ol component.
-         * @param listItems Ordered list items to be appended to this list.
+         * @param listItems Existing list items or content to wrap in new list items.
          */
         constructor(...listItems) {
             super("ol");
-            listItems && this.append(...listItems.map(e => (e instanceof LiOl
-                ? e
-                : typeof e === "string" || e instanceof ANodeComponent
-                    ? new LiOl(undefined, e)
-                    : e)));
+            this.append(...listItems.map(item => item == null || item instanceof LiOl ? item : new LiOl(undefined, item)));
         }
         /**
          * Get/set `type` attribute value of the list item.
@@ -7573,15 +7769,11 @@
         #brand;
         /**
          * Create Ul component.
-         * @param listItems Unordered list items to be appended to this list.
+         * @param listItems Existing list items or content to wrap in new list items.
          */
         constructor(...listItems) {
             super("ul");
-            listItems && this.append(...listItems.map(e => (e instanceof LiUl
-                ? e
-                : typeof e === "string" || e instanceof ANodeComponent
-                    ? new LiUl(e)
-                    : e)));
+            this.append(...listItems.map(item => item == null || item instanceof LiUl ? item : new LiUl(item)));
         }
     }
 
@@ -11600,8 +11792,8 @@
                 //
                 if (this.#_native) {
                     this.#draggingThumb?.removeEventListener("pointermove", this.#fncOnDragThumbPointerMove, this.#passiveTrue);
-                    this.#_dom_.removeEventListener("scroll", this.#onScrollListener, this.#passiveTrue);
-                    this.#_dom_.removeEventListener("scroll", this.#onScrollEndListener, this.#passiveTrue);
+                    this.#scrollable.removeEventListener("scroll", this.#onScrollListener, this.#passiveTrue);
+                    this.#scrollable.removeEventListener("scroll", this.#onScrollEndListener, this.#passiveTrue);
                     this.#hBarOverlay.remove();
                     this.#vBarOverlay.remove();
                     this.#_dom_.classList.add("native");
@@ -12052,6 +12244,9 @@
                 event.preventDefault();
                 event.stopImmediatePropagation();
                 setTimeout(() => {
+                    if (this.Disposed) {
+                        return;
+                    }
                     this.#dragging = false;
                     this.#draggingThumb.removeEventListener("pointermove", this.#fncOnDragThumbPointerMove, this.#passiveTrue);
                     this.#draggingThumb.releasePointerCapture(event.pointerId);
@@ -12157,8 +12352,11 @@
         }
         /** @inheritdoc */
         clearOwner() {
+            clearTimeout(this.#onScrollEndTimeout);
+            this.#isPointerDown = false;
             this.#mutationObserver.disconnect();
             this.#resizeObserver.disconnect();
+            this.#adjustmentResizeObserver.disconnect();
             this.#scrollable.removeEventListener("scroll", this.#onScrollListener, this.#passiveTrue);
             this.#scrollable.removeEventListener("scroll", this.#onScrollEndListener, this.#passiveTrue);
             this.#hBar.removeEventListener("pointerdown", this.#fncOnScrollBarPointerDown);
@@ -12425,6 +12623,17 @@
             super("splitter-resize", sender, undefined, DEFAULT_EVENT_INIT_DICT);
         }
     }
+    /** Custom 'splitter-geometry-changed' event for `Splitter`. */
+    class SplitterGeometryChangedEvent extends ACustomComponentEvent {
+        /**
+         * Notify listeners after the splitter geometry has changed. This event is only informative, it
+         * cannot be prevented by calling `preventDefault()`.
+         * @param sender The splitter whose geometry changed.
+         */
+        constructor(sender) {
+            super("splitter-geometry-changed", sender, undefined, DEFAULT_EVENT_INIT_DICT);
+        }
+    }
     /** Custom 'splitter-options' event for `Splitter`. */
     class SplitterOptionsEvent extends ACustomComponentEvent {
         /**
@@ -12487,6 +12696,8 @@
         resizeAreaSize = 0;
         resizeObserver;
         resizeFrame;
+        geometryFrame;
+        reportedGeometry;
         isRTL;
         geometry = { Horizontal: true, Start: new DOMRect(), StartMinSize: 0, StartPercentage: 0, End: new DOMRect(), EndMinSize: 0, EndPercentage: 0 }; // eslint-disable-line jsdoc/require-jsdoc
         listenerOptions = { passive: false, capture: true }; // eslint-disable-line jsdoc/require-jsdoc
@@ -12700,13 +12911,59 @@
             if (!this.isVisible()) {
                 return;
             }
-            this.geometry.Horizontal = this._options.Horizontal;
-            this.geometry.Start = getClientRect(this._start.DOM);
-            this.geometry.StartMinSize = this.startMinSize;
-            this.geometry.StartPercentage = this._start.DOM[this.clientSizeProp] / this._dom[this.clientSizeProp] * 100;
-            this.geometry.End = getClientRect(this._end.DOM);
-            this.geometry.EndMinSize = this.endMinSize;
-            this.geometry.EndPercentage = (this._dom[this.clientSizeProp] - this._handle.DOM[this.clientSizeProp] - this._start.DOM[this.clientSizeProp]) / this._dom[this.clientSizeProp] * 100;
+            this.geometry = this.getCurrentGeometry();
+            this.scheduleGeometryChange();
+        }
+        /**
+         * Measure both areas using the current splitter orientation.
+         * @returns A new snapshot of the splitter geometry.
+         */
+        getCurrentGeometry() {
+            const size = this._dom[this.clientSizeProp];
+            return {
+                /* eslint-disable jsdoc/require-jsdoc */
+                Horizontal: this._options.Horizontal,
+                Start: getClientRect(this._start.DOM),
+                StartMinSize: this.startMinSize,
+                StartPercentage: size ? this._start.DOM[this.clientSizeProp] / size * 100 : 0,
+                End: getClientRect(this._end.DOM),
+                EndMinSize: this.endMinSize,
+                EndPercentage: size ? this._end.DOM[this.clientSizeProp] / size * 100 : 0
+                /* eslint-enable */
+            };
+        }
+        /**
+         * Compares two geometry snapshots.
+         * @param a Previously reported geometry.
+         * @param b Current geometry.
+         * @returns `true` if all measured values are equal.
+         */
+        equalGeometry(a, b) {
+            const sameRect = (r, s) => // eslint-disable-line jsdoc/require-jsdoc
+             r.x === s.x && r.y === s.y && r.width === s.width && r.height === s.height;
+            return a.Horizontal === b.Horizontal &&
+                sameRect(a.Start, b.Start) && sameRect(a.End, b.End) &&
+                a.StartMinSize === b.StartMinSize && a.EndMinSize === b.EndMinSize &&
+                a.StartPercentage === b.StartPercentage && a.EndPercentage === b.EndPercentage;
+        }
+        /** Coalesce changes and measure pointer moves only once per frame. */
+        scheduleGeometryChange() {
+            if (!this.mountedOnce || this.geometryFrame !== undefined || this.Disposed) {
+                return;
+            }
+            this.geometryFrame = requestAnimationFrame(() => {
+                this.geometryFrame = undefined;
+                if (this.Disposed || !this.isVisible()) {
+                    return;
+                }
+                if (this.resizing) {
+                    this.geometry = this.getCurrentGeometry();
+                }
+                if (!this.reportedGeometry || !this.equalGeometry(this.reportedGeometry, this.geometry)) {
+                    this.reportedGeometry = this.geometry;
+                    this.emit(new SplitterGeometryChangedEvent(this));
+                }
+            });
         }
         /**
          * Get and store the current minimum sizes in pixels of both areas and also the size of the
@@ -12771,7 +13028,12 @@
             this.updateGeometry();
         }
         /**
-         * Set the current minimum sizes of all parts.
+         * Set the current minimum sizes of all parts.\
+         * __Note:__ If the minimum size of an area exceeds its fixed size, the area temporarily
+         * grows to accommodate the minimum size while retaining its explicitly set size.
+         * Once the minimum size falls below or equals the fixed size again, the area returns
+         * to its explicitly set size. This behavior can be observed when resizing a splitter
+         * with a fixed active area size and a percentage-based minimum size.
          */
         setMinSizes() {
             if (!this.isVisible()) {
@@ -12779,17 +13041,22 @@
                 this._end.style(this.minSizeProp, this._options.EndMinSize);
                 return;
             }
-            const prevStartMinSize = this.startMinSize;
-            const prevEndMinSize = this.endMinSize;
+            // Comment lines below marked with * contain code with an alternative approach that updates
+            // the minimum size permanently.
+            //* const prevStartMinSize = this.startMinSize;
+            //* const prevEndMinSize = this.endMinSize;
             this.getAreaMinSizes();
             this._start.style(this.minSizeProp, this._options.StartMinSize);
             this._end.style(this.minSizeProp, this._options.EndMinSize);
             this.setSplitterMinSize();
-            // Update the style of the active area if one of the minimum sizes has become larger. Only
-            // necessary if resizing is based on absolute values.
-            if (this.activeAreaFixed && (this.startMinSize > prevStartMinSize || this.endMinSize > prevEndMinSize)) {
-                this.activeArea.style(this.sizeProp, getComputedStyle(this.activeArea.DOM)[this.sizeProp]);
-            }
+            //* Update the style of the active area if one of the minimum sizes has become larger. Only
+            //* necessary if resizing is based on absolute values.
+            //* if (this.activeAreaFixed && (this.startMinSize > prevStartMinSize || this.endMinSize > prevEndMinSize)) {
+            //*     this.activeArea.style(
+            //*         this.sizeProp,
+            //*         <string>getComputedStyle(this.activeArea.DOM)[this.sizeProp]
+            //*     );
+            //* }
             this.updateGeometry();
         }
         /**
@@ -12981,6 +13248,7 @@
                     finally {
                         this.clearInitialVisibility();
                     }
+                    this.updateGeometry();
                 }
             });
         }
@@ -13060,6 +13328,7 @@
                 this.activeArea.style(this.sizeProp, this.activeAreaFixed
                     ? newSize + "px"
                     : newSize / this._dom[this.clientSizeProp] * 100 + "%");
+                this.scheduleGeometryChange();
             }
             else {
                 this.onResizeEnd();
@@ -13175,6 +13444,8 @@
             this.debouncedSplitterCancel();
             this.resizeFrame !== undefined && cancelAnimationFrame(this.resizeFrame);
             this.resizeFrame = undefined;
+            this.geometryFrame !== undefined && cancelAnimationFrame(this.geometryFrame);
+            this.geometryFrame = undefined;
             this.recordedChanges.length = 0;
             this.clearInitialVisibility();
             super.dispose();
@@ -13914,7 +14185,7 @@
             // A class extending this class isn't fully constructed yet here, so defer `buildExample()`.
             queueMicrotask(() => {
                 this.buildExample();
-                const codeBlocks = this.DOM.querySelectorAll("pre > code");
+                const codeBlocks = this.DOM.querySelectorAll("pre:not(.no-copy-btn) > code");
                 for (const codeBlock of codeBlocks) {
                     // @ts-expect-error - `highlightElement` is not typed in `@types/highlight.js` (which is used by `markdown`), but it exists at runtime.
                     hljs.highlightElement(codeBlock);
@@ -14094,7 +14365,7 @@
         }
     }
 
-    const intro$1d = `
+    const intro$1g = `
 \`BusyOverlay\` is a component for displaying an overlay that indicates a
 'busy-with-no-defined-end' state. The overlay covers the complete viewport and prevents any user
 interaction with the UI below it. It is typically used during long-running operations where user
@@ -14110,7 +14381,7 @@ The component offers additional features:
 - Support for nested calls to \`busy()\`/\`idle()\`. This makes it very easy to use the overlay in
   scenarios where multiple (asynchronous) operations may overlap.
 `;
-    const example$18 = `
+    const example$1b = `
 ### Basic usage
 
 \`\`\`
@@ -14265,8 +14536,8 @@ longRunning3();
             const btnBusy3 = new Button("Show")
                 .addClass("regular")
                 .on("click", async () => await show(false, 3500, 500));
-            this.append(this.markdown(intro$1d), this.markdown("### Examples"), this.properties(btnBusy1, new Span("\u2003Show for 3 seconds").style({ display: "inline-block", blockSize: "2rem" }), new Br(), btnBusy2, new Span("\u2003Show for max. 3 seconds (cancelable with 'Esc')").style({ display: "inline-block", blockSize: "2rem" }), new Br(), btnBusy3, new Span("\u2003Show for 3 seconds after a delay of 500 ms") //.style({ display: "inline-block", blockSize: "2rem" }), new Br()
-            ), this.markdown(example$18), this.markdown(example2));
+            this.append(this.markdown(intro$1g), this.markdown("### Examples"), this.properties(btnBusy1, new Span("\u2003Show for 3 seconds").style({ display: "inline-block", blockSize: "2rem" }), new Br(), btnBusy2, new Span("\u2003Show for max. 3 seconds (cancelable with 'Esc')").style({ display: "inline-block", blockSize: "2rem" }), new Br(), btnBusy3, new Span("\u2003Show for 3 seconds after a delay of 500 ms") //.style({ display: "inline-block", blockSize: "2rem" }), new Br()
+            ), this.markdown(example$1b), this.markdown(example2));
         }
     }
 
@@ -14391,7 +14662,7 @@ longRunning3();
      *   do not emit it, but changes made before a pending user interaction is processed may affect its
      *   payload or suppress the event. Use `Values` to read the normalized result of user interactions.
      */
-    class ButtonGroup extends Div {
+    class ButtonGroup extends ElementComponentWithChildren {
         #groupRole;
         #selectionMode;
         #mutationObserver;
@@ -14409,7 +14680,7 @@ longRunning3();
          * @param groupRole The semantic role and keyboard behavior. Default: `GroupRole.Toolbar`.
          */
         constructor(buttons, selectionMode = SelectionMode.SINGLE_REQUIRED, orientation = Orientation.HORIZONTAL, groupRole = GroupRole.Toolbar) {
-            super();
+            super("div");
             this.DOM.addEventListener("pressed", this.#onPressedFnc);
             this.DOM.addEventListener("keydown", this.#onKeyDownFnc);
             this.DOM.addEventListener("focusin", this.#onFocusInFnc);
@@ -14535,6 +14806,13 @@ longRunning3();
             }
             this.#normalizeSelection();
             return this;
+        }
+        /**
+         * Get all buttons of this button group. Equivalent to `<buttongroup>Children` but with a more
+         * descriptive name.
+         */
+        get Buttons() {
+            return this.Children;
         }
         /**
          * Normalize the selected button by applying the current selection rules.
@@ -14725,7 +15003,7 @@ longRunning3();
         }
     }
 
-    const intro$1c = `
+    const intro$1f = `
 \`ButtonGroup\` is a container for §@dom/Button§s and §@components/IconButton§s components that
 manages the selection state (\`Pressed\`) of its child buttons. It supports single and multiple
 selection, optionally requiring at least one selected button. A common use case for this component
@@ -14741,7 +15019,7 @@ property and the \`values()\` function.
 
 **Class:** \`@vanilla-ts/components/ButtonGroup\`
 `;
-    const example$17 = `
+    const example$1a = `
 ### Code example
 
 \`\`\`
@@ -14751,7 +15029,7 @@ import { Code, P } from "@vanilla-ts/dom";
 
 const alignmentValue = new Code("left");
 const formattingValue = new Code("none");
-new P(
+const preview = new P(
     "Lorem ipsum ut wisi enim ad minim veniam, quis nostrud exerci ullamcorper "
     + "suscipit ut aliquip ex ea commodo consequat. Duis autem vel eum iriure "
     + "dolor in vulputate velit esse molestie consequat, vel illum dolore eu "
@@ -14764,7 +15042,7 @@ new P(
 });
 
 function iconButton(icon: string, label: string, value: string): IconButton {
-    const button = new IconButton({ IconStart: icon, Title: label })
+    const button = new IconButton({ IconStart: icon, Tooltip: [label] })
         .addClass("icon-button", "regular")
         .attrib("aria-label", label)
         .value(value);
@@ -14773,9 +15051,9 @@ function iconButton(icon: string, label: string, value: string): IconButton {
 }
 
 const clipboard = new ButtonGroup([
-    this.#iconButton("content_cut", "Cut", "cut"),
-    this.#iconButton("content_copy", "Copy", "copy"),
-    this.#iconButton("content_paste", "Paste", "paste")
+    iconButton("content_cut", "Cut", "cut"),
+    iconButton("content_copy", "Copy", "copy"),
+    iconButton("content_paste", "Paste", "paste")
 ])
     .addClass("button-group")
     .attrib("aria-label", "Clipboard commands");
@@ -14897,7 +15175,7 @@ new VTS_App(document.body).append(
                     textDecorationLine: values.includes("underline") ? "underline" : "none"
                 });
             });
-            this.append(this.markdown(intro$1c), this.example([
+            this.append(this.markdown(intro$1f), this.example([
                 new P("Clipboard commands:"),
                 clipboard,
                 new P("Text alignment: ", alignmentValue),
@@ -14907,11 +15185,26 @@ new VTS_App(document.body).append(
                 preview,
             ], [clipboard, alignment, formatting]), this.markdown("### Configuration"), this.properties($.labeledCheckbox("Vertical clipboard group")
                 .checked(clipboard.Orientation === Orientation.VERTICAL || clipboard.Orientation === Orientation.ARIA_VERTICAL)
-                .on("checked", event => clipboard.orientation(event.$.Checked ? Orientation.VERTICAL : Orientation.HORIZONTAL)), $.labeledCheckbox("Vertical text alignment group")
+                .on("checked", event => {
+                clipboard.orientation(event.$.Checked ? Orientation.VERTICAL : Orientation.HORIZONTAL);
+                for (const btn of clipboard.Children) {
+                    btn.TooltipPosition = TooltipPosition.END_CENTER;
+                }
+            }), $.labeledCheckbox("Vertical text alignment group")
                 .checked(alignment.Orientation === Orientation.VERTICAL || alignment.Orientation === Orientation.ARIA_VERTICAL)
-                .on("checked", event => alignment.orientation(event.$.Checked ? Orientation.VERTICAL : Orientation.HORIZONTAL)), $.labeledCheckbox("Vertical text formatting group")
+                .on("checked", event => {
+                alignment.orientation(event.$.Checked ? Orientation.VERTICAL : Orientation.HORIZONTAL);
+                for (const btn of alignment.Children) {
+                    btn.TooltipPosition = TooltipPosition.END_CENTER;
+                }
+            }), $.labeledCheckbox("Vertical text formatting group")
                 .checked(formatting.Orientation === Orientation.VERTICAL || formatting.Orientation === Orientation.ARIA_VERTICAL)
-                .on("checked", event => formatting.orientation(event.$.Checked ? Orientation.VERTICAL : Orientation.HORIZONTAL))), this.markdown(example$17), this.markdown(CSS));
+                .on("checked", event => {
+                formatting.orientation(event.$.Checked ? Orientation.VERTICAL : Orientation.HORIZONTAL);
+                for (const btn of formatting.Children) {
+                    btn.TooltipPosition = TooltipPosition.END_CENTER;
+                }
+            })), this.markdown(example$1a), this.markdown(CSS));
         }
         /**
          * Create an icon-only button using the existing showcase icon-font stylesheet.
@@ -14921,7 +15214,7 @@ new VTS_App(document.body).append(
          * @returns The configured icon button.
          */
         #iconButton(icon, label, value) {
-            const button = new IconButton({ IconStart: icon, Title: label })
+            const button = new IconButton({ IconStart: icon, Tooltip: [label] })
                 .addClass("icon-button", "regular")
                 .attrib("aria-label", label)
                 .value(value);
@@ -14930,7 +15223,7 @@ new VTS_App(document.body).append(
         }
     }
 
-    const intro$1b = `
+    const intro$1e = `
 A container component whose content can be disclosed/undisclosed.
 
 **Class:** \`@vanilla-ts/components/DisclosureContainer\`
@@ -14946,7 +15239,7 @@ The \`DisclosureContainer\` component supports the following features:
 
 All features are configurable at runtime on an already existing instance.
 `;
-    const example$16 = `
+    const example$19 = `
 ### Notes
 - If \`WeakUndisclosed\` is \`true\` the inner content container will keep its content in the DOM
   when it is undisclosed, otherwise the content will be removed from the DOM.
@@ -15063,7 +15356,7 @@ if (someCondition) {
                 "textAlign": "center",
             });
             this
-                .append(this.markdown(intro$1b), this.example([this.#dcContainer, logMessage], [this.#dc]), this.markdown("### Configuration"), this.properties(this.#getConfiguration()), this.markdown(example$16), this.markdown(css$2), this.markdown("If the complete header should be clickable to disclose/undisclose the container, the following code and CSS could be used:"), this.markdown(`
+                .append(this.markdown(intro$1e), this.example([this.#dcContainer, logMessage], [this.#dc]), this.markdown("### Configuration"), this.properties(this.#getConfiguration()), this.markdown(example$19), this.markdown(css$2), this.markdown("If the complete header should be clickable to disclose/undisclose the container, the following code and CSS could be used:"), this.markdown(`
 \`\`\`typescript
 example.Header.on("click", () => {
     example.Disclosed = !example.Disclosed;
@@ -15167,7 +15460,7 @@ example.headerCb(header => header.on("click", () => {
         }
     }
 
-    const intro$1a = `
+    const intro$1d = `
 \`IconButton\` is a component to display buttons with icons and/or text. The
 component itself is a regular \`§@dom/Button§\` component that contains three inner \`§@dom/Span§\`
 components which can be styled individually:
@@ -15408,7 +15701,7 @@ Compared to the example which uses background images the amount of CSS needed he
             let ib2a;
             let ib3a;
             const ibf = new MyIconButtonFactory();
-            this.append(this.markdown(intro$1a), this.example([
+            this.append(this.markdown(intro$1d), this.example([
                 new P("IconButtons with background images:"),
                 new Div().addClass("icon-button-container").append(ib0 = ibf.iconButton({
                     IconStart: "-ios_share",
@@ -15470,7 +15763,7 @@ Compared to the example which uses background images the amount of CSS needed he
         }
     }
 
-    const intro$19 = `
+    const intro$1c = `
 ## Advanced components
 
 The components provided by the \`@vanilla-ts/components\` package are complex elements that address
@@ -15538,7 +15831,7 @@ labeled components.
         buildExample() {
             this
                 .addClass("ex-components-introduction")
-                .append(this.markdown(intro$19));
+                .append(this.markdown(intro$1c));
         }
     }
 
@@ -15593,14 +15886,14 @@ labeled components.
         ];
     }
 
-    const intro$18 = `
+    const intro$1b = `
 A component with an §@dom/A§ and a §@dom/Label§ representing a caption for the component. It
 creates a labeled hyperlink to a web page, file, email address or another location identified by a
 URL.
 
 **Class:** \`@vanilla-ts/components/LabeledAnchor\`
 `;
-    const example$15 = `
+    const example$18 = `
 ### Code example
 
 \`\`\`
@@ -15636,9 +15929,9 @@ new VTS_App(document.body).append(anchor1, anchor2);
         buildExample() {
             this.#lAnchor1 = $.labeledAnchor("https://github.com/mn4367/vanilla-ts-dom", "DOM project home", "Vanilla.ts DOM").target("_blank");
             this.#lAnchor2 = $.labeledAnchor("https://github.com/mn4367/vanilla-ts-components", "Components project home").target("_blank");
-            this.append(this.markdown(intro$18), this.example([new Div(this.#lAnchor1, new Br(), this.#lAnchor2)]), this.markdown("### Label position and label alignment"), new Div()
+            this.append(this.markdown(intro$1b), this.example([new Div(this.#lAnchor1, new Br(), this.#lAnchor2)]), this.markdown("### Label position and label alignment"), new Div()
                 .addClass("example-properties")
-                .append(...labeledComponentLabelFlags([this.#lAnchor1, this.#lAnchor2], true, "start", "start")), this.markdown(example$15));
+                .append(...labeledComponentLabelFlags([this.#lAnchor1, this.#lAnchor2], true, "start", "start")), this.markdown(example$18));
         }
     }
 
@@ -15783,14 +16076,14 @@ For an advanced usage of component factories see §@core/Component factories§.
         }
     }
 
-    const intro$17 = `
+    const intro$1a = `
 A component with a §@dom/Div§ as an inner container for other components and a §@dom/Span§
 representing the caption for the container component. It is useful for visually grouping related
 content under a common caption without imposing additional semantics on that content.
 
 **Class:** \`@vanilla-ts/components/LabeledContainer\`
 `;
-    const example$14 = `
+    const example$17 = `
 ### Code example
 
 \`\`\`
@@ -15865,18 +16158,18 @@ new VTS_App(document.body).append(example);
                 { Label: "Nightly builds", Value: "nightly" },
             ], "rbg-sample-1")
                 .value("beta"), $.hr(), new P("Choose how updates should be installed"), $.labeledCheckbox("Automatically download available updates").checked(true), $.labeledCheckbox("Install updates automatically").checked(true), $.labeledCheckbox("Install security updates automatically").checked(true).disabled(true));
-            this.append(this.markdown(intro$17), this.example([this.#container]), this.markdown("### Label position and label alignment"), new Div().addClass("example-properties")
-                .append(...labeledComponentLabelFlags([this.#container], false, "top", "center")), this.markdown(example$14), this.markdown(exampleCSS$1));
+            this.append(this.markdown(intro$1a), this.example([this.#container]), this.markdown("### Label position and label alignment"), new Div().addClass("example-properties")
+                .append(...labeledComponentLabelFlags([this.#container], false, "top", "center")), this.markdown(example$17), this.markdown(exampleCSS$1));
         }
     }
 
-    const intro$16 = `
+    const intro$19 = `
 A component with an §@dom/EmailInput§ and a §@dom/Label§ representing a caption for the component.
 It lets users enter an email address and uses the browser's built-in validation for email syntax.
 
 **Class:** \`@vanilla-ts/components/LabeledEmailInput\`
 `;
-    const example$13 = `
+    const example$16 = `
 ### Code example
 
 \`\`\`
@@ -15900,20 +16193,20 @@ new VTS_App(document.body).append(example);
             this.#lInput = $
                 .labeledEmailInput("Business contact")
                 .emailInput(c => c.placeholder("sophie@example.com"));
-            this.append(this.markdown(intro$16), this.example([this.#lInput]), this.markdown("### Label position and label alignment"), new Div()
+            this.append(this.markdown(intro$19), this.example([this.#lInput]), this.markdown("### Label position and label alignment"), new Div()
                 .addClass("example-properties")
-                .append(...labeledComponentLabelFlags([this.#lInput], true, "start", "start")), this.markdown(example$13));
+                .append(...labeledComponentLabelFlags([this.#lInput], true, "start", "start")), this.markdown(example$16));
         }
     }
 
-    const intro$15 = `
+    const intro$18 = `
 A component with a §@dom/Meter§ and a §@dom/Span§ representing a caption for the component. It
 represents a scalar value within a known range. Use a §@dom/Progress§ component instead to represent
 the progress of a task.
 
 **Class:** \`@vanilla-ts/components/LabeledMeter\`
 `;
-    const example$12 = `
+    const example$15 = `
 ### Code example
 
 \`\`\`
@@ -15952,7 +16245,7 @@ new VTS_App(document.body).append(example);
             "68 out of 100" // Fallback content
             )
                 .meter(meter => meter.style("inlineSize", "15rem"));
-            this.append(this.markdown(intro$15), this.example([this.#lMeter]), this.markdown("### Configuration"), this.properties($.labeledCheckbox("Vertical orientation", undefined, "orientation")
+            this.append(this.markdown(intro$18), this.example([this.#lMeter]), this.markdown("### Configuration"), this.properties($.labeledCheckbox("Vertical orientation", undefined, "orientation")
                 .on("checked", (ev) => {
                 this.#lMeter.meter(cb => cb.orientation(ev.$.Checked ? Orientation.VERTICAL : Orientation.HORIZONTAL));
             }), $.labeledNumberInput("Current value:", undefined, this.#lMeter.Value.toString(), "", "0", "100")
@@ -15960,18 +16253,18 @@ new VTS_App(document.body).append(example);
                 this.#lMeter.value(numberInput.ValueAsNumber);
             }))), this.markdown("### Label position and label alignment"), new Div()
                 .addClass("example-properties")
-                .append(...labeledComponentLabelFlags([this.#lMeter], true, "start", "start")), this.markdown(example$12));
+                .append(...labeledComponentLabelFlags([this.#lMeter], true, "start", "start")), this.markdown(example$15));
         }
     }
 
-    const intro$14 = `
+    const intro$17 = `
 A component with a §@dom/NumberInput§ and a §@dom/Label§ representing a caption for the component.
 It lets users enter a number and optionally constrains the value through minimum, maximum and step
 attributes.
 
 **Class:** \`@vanilla-ts/components/LabeledNumberInput\`
 `;
-    const example$11 = `
+    const example$14 = `
 ### Code example
 
 \`\`\`
@@ -16035,20 +16328,20 @@ new VTS_App(document.body).append(example);
                 .on("input", () => {
                 this.#lInput.NumberInput.DOM.setCustomValidity(this.#lInput.Value === "42" ? "" : "not_42");
             });
-            this.append(this.markdown(intro$14), this.example([this.#lInput]), this.markdown("### Label position and label alignment"), new Div()
+            this.append(this.markdown(intro$17), this.example([this.#lInput]), this.markdown("### Label position and label alignment"), new Div()
                 .addClass("example-properties")
-                .append(...labeledComponentLabelFlags([this.#lInput], true, "start", "start")), this.markdown(example$11), this.markdown(css$1));
+                .append(...labeledComponentLabelFlags([this.#lInput], true, "start", "start")), this.markdown(example$14), this.markdown(css$1));
         }
     }
 
-    const intro$13 = `
+    const intro$16 = `
 A component with a §@dom/P§ and a §@dom/Span§ representing a caption for the component. It combines
 a caption with a paragraph-sized block of related content and is useful for displaying labeled
 values or descriptions.
 
 **Class:** \`@vanilla-ts/components/LabeledParagraph\`
 `;
-    const example$10 = `
+    const example$13 = `
 ### Code example
 
 \`\`\`
@@ -16074,19 +16367,19 @@ et ea rebum. Stet clita kasd gubergren, no sea takimata sanctus est.
         /** @inheritdoc */
         buildExample() {
             this.#lParagraph = $.labeledParagraph("Sample text", lorem);
-            this.append(this.markdown(intro$13), this.example([this.#lParagraph]), this.markdown("### Label position and label alignment"), new Div()
+            this.append(this.markdown(intro$16), this.example([this.#lParagraph]), this.markdown("### Label position and label alignment"), new Div()
                 .addClass("example-properties")
-                .append(...labeledComponentLabelFlags([this.#lParagraph], true, "start", "start")), this.markdown(example$10));
+                .append(...labeledComponentLabelFlags([this.#lParagraph], true, "start", "start")), this.markdown(example$13));
         }
     }
 
-    const intro$12 = `
+    const intro$15 = `
 A component with a §@dom/PasswordInput§ and a §@dom/Label§ representing a caption for the component.
 It lets users enter sensitive text while the browser obscures the entered characters on screen.
 
 **Class:** \`@vanilla-ts/components/LabeledPasswordInput\`
 `;
-    const example$$ = `
+    const example$12 = `
 ### Code example
 
 \`\`\`
@@ -16110,20 +16403,20 @@ new VTS_App(document.body).append(example);
             this.#lInput = $
                 .labeledPasswordInput("Password")
                 .passwordInput(c => c.placeholder("Enter password"));
-            this.append(this.markdown(intro$12), this.example([this.#lInput]), this.markdown("### Label position and label alignment"), new Div()
+            this.append(this.markdown(intro$15), this.example([this.#lInput]), this.markdown("### Label position and label alignment"), new Div()
                 .addClass("example-properties")
-                .append(...labeledComponentLabelFlags([this.#lInput], true, "start", "start")), this.markdown(example$$));
+                .append(...labeledComponentLabelFlags([this.#lInput], true, "start", "start")), this.markdown(example$12));
         }
     }
 
-    const intro$11 = `
+    const intro$14 = `
 A component with a §@dom/Progress§ and a §@dom/Span§ representing a caption for the component. It
 represents the progress of a task, such as a download or file transfer. Use a §@dom/Meter§ component
 instead to represent a scalar value within a known range.
 
 **Class:** \`@vanilla-ts/components/LabeledProgress\`
 `;
-    const example$_ = `
+    const example$11 = `
 ### Code example
 
 \`\`\`
@@ -16163,7 +16456,7 @@ class.
             "70 out of 100" // Fallback content
             )
                 .progress(progress => progress.style("inlineSize", "15rem"));
-            this.append(this.markdown(intro$11), this.example([this.#lProgress]), this.markdown("### Configuration"), this.properties($.labeledCheckbox("Vertical orientation", undefined, "orientation")
+            this.append(this.markdown(intro$14), this.example([this.#lProgress]), this.markdown("### Configuration"), this.properties($.labeledCheckbox("Vertical orientation", undefined, "orientation")
                 .on("checked", (ev) => {
                 this.#lProgress.progress(cb => cb.orientation(ev.$.Checked ? Orientation.VERTICAL : Orientation.HORIZONTAL));
             }), $.labeledNumberInput("Maximum value:", undefined, "100", "", "1", "100")
@@ -16178,11 +16471,11 @@ class.
                 marginBlock: "0.5rem 0"
             })), this.markdown("### Label position and label alignment"), new Div()
                 .addClass("example-properties")
-                .append(...labeledComponentLabelFlags([this.#lProgress], true, "start", "start")), this.markdown(example$_));
+                .append(...labeledComponentLabelFlags([this.#lProgress], true, "start", "start")), this.markdown(example$11));
         }
     }
 
-    const intro$10 = `
+    const intro$13 = `
 A component with a §@dom/RadioButton§ and a §@dom/Label§ representing a caption for the component.
 Radio buttons represent mutually exclusive choices where selecting one option deselects the others
 in the same group. This class mainly exists as a building block for
@@ -16190,7 +16483,7 @@ in the same group. This class mainly exists as a building block for
 
 **Class:** \`@vanilla-ts/components/LabeledRadioButton\`
 `;
-    const example$Z = `
+    const example$10 = `
 ### Code example
 
 \`\`\`
@@ -16217,7 +16510,7 @@ the corresponding documentation in the \`LabeledRadioButton\` class.
         }
         /** @inheritdoc */
         buildExample() {
-            this.append(this.markdown(intro$10), this.example([
+            this.append(this.markdown(intro$13), this.example([
                 this.#lrb = $.labeledRadioButton("Beta versions")
                     .on("checked", () => this.#rbgCb.value(this.#lrb.Checked ? "checked" : "unchecked"))
             ]), this.markdown("### Label position, label alignment and radio button state"), new Div()
@@ -16237,18 +16530,18 @@ the corresponding documentation in the \`LabeledRadioButton\` class.
                         break;
                 }
             }), ...labeledComponentLabelFlags([this.#lrb], true, "end", "start"), $.labeledCheckbox("Allow toggling the state")
-                .on("checked", () => this.#lrb.toggle(!this.#lrb.Toggle))), this.markdown(example$Z));
+                .on("checked", () => this.#lrb.toggle(!this.#lrb.Toggle))), this.markdown(example$10));
         }
     }
 
-    const intro$$ = `
+    const intro$12 = `
 A component that groups multiple §@components/LabeledRadioButton§s into a single component that is
 similar to a §@components/LabeledContainer§. It presents a labeled set of mutually exclusive choices
 and ensures that only one radio button in the group is selected at a time.
 
 **Class:** \`@vanilla-ts/components/LabeledRadioButtonGroup\`
 `;
-    const example$Y = `
+    const example$$ = `
 ### Code example
 
 \`\`\`
@@ -16288,7 +16581,7 @@ in the \`RadioButtonGroup\` class.
         }
         /** @inheritdoc */
         buildExample() {
-            this.append(this.markdown(intro$$), this.example([
+            this.append(this.markdown(intro$12), this.example([
                 this.#lrbg = $.labeledRadioButtonGroup("Your position", [
                     { Label: "Software developer", Value: "software_developer" },
                     { Label: "Security engineer", Value: "security_engineer" },
@@ -16316,18 +16609,18 @@ in the \`RadioButtonGroup\` class.
             }), 
             // $.labeledContainer("Inner radio button group").append(
             ...labeledComponentLabelFlags([this.#lrbg.RadioButtonGroup], true, "end", "start"), $.labeledCheckbox("Allow toggling the state")
-                .on("checked", () => this.#lrbg.toggle(!this.#lrbg.Toggle))), this.markdown(example$Y));
+                .on("checked", () => this.#lrbg.toggle(!this.#lrbg.Toggle))), this.markdown(example$$));
         }
     }
 
-    const intro$_ = `
+    const intro$11 = `
 A component with a §@dom/RangeInput§ and a §@dom/Label§ representing a caption for the component.
 The label is automatically associated with the range input through its \`for\` and \`id\`
 attributes. It lets users select an approximate numeric value from a bounded range using a slider.
 
 **Class:** \`@vanilla-ts/components/LabeledRangeInput\`
 `;
-    const example$X = `
+    const example$_ = `
 ### Code example
 
 \`\`\`
@@ -16381,7 +16674,7 @@ new VTS_App(document.body).append(
                 .rangeInput(rangeInput => rangeInput
                 .style("inlineSize", "15rem")
                 .on("input", () => value.text(rangeInput.Value)));
-            this.append(this.markdown(intro$_), this.example([
+            this.append(this.markdown(intro$11), this.example([
                 this.#lRangeInput,
                 new P("Current value: ", value = new Code(this.#lRangeInput.Value))
                     .style({
@@ -16403,18 +16696,18 @@ new VTS_App(document.body).append(
                 value.text(this.#lRangeInput.Value);
             }))), this.markdown("### Label position and label alignment"), new Div()
                 .addClass("example-properties")
-                .append(...labeledComponentLabelFlags([this.#lRangeInput], true, "start", "start")), this.markdown(example$X));
+                .append(...labeledComponentLabelFlags([this.#lRangeInput], true, "start", "start")), this.markdown(example$_));
         }
     }
 
-    const intro$Z = `
+    const intro$10 = `
 A component with a §@dom/SearchInput§ and a §@dom/Label§ representing a caption for the component.
 It provides a single-line field for entering search terms and may receive search-specific behavior
 or styling from the browser.
 
 **Class:** \`@vanilla-ts/components/LabeledSearchInput\`
 `;
-    const example$W = `
+    const example$Z = `
 ### Code example
 
 \`\`\`
@@ -16438,19 +16731,19 @@ new VTS_App(document.body).append(example);
             this.#lInput = $
                 .labeledSearchInput("Search")
                 .searchInput(c => c.placeholder("Enter search term..."));
-            this.append(this.markdown(intro$Z), this.example([this.#lInput]), this.markdown("### Label position and label alignment"), new Div()
+            this.append(this.markdown(intro$10), this.example([this.#lInput]), this.markdown("### Label position and label alignment"), new Div()
                 .addClass("example-properties")
-                .append(...labeledComponentLabelFlags([this.#lInput], true, "start", "start")), this.markdown(example$W));
+                .append(...labeledComponentLabelFlags([this.#lInput], true, "start", "start")), this.markdown(example$Z));
         }
     }
 
-    const intro$Y = `
+    const intro$$ = `
 A component with an §@dom/Select§ and a §@dom/Label§ representing a caption for the component. It
 lets users choose one or more entries from a predefined list of options.
 
 **Class:** \`@vanilla-ts/components/LabeledSelect\`
 `;
-    const example$V = `
+    const example$Y = `
 ### Code example
 
 \`\`\`
@@ -16577,12 +16870,12 @@ new VTS_App(document.body).append(example, log);
                 new Option("Eggplant").value("eggplant")
             ]))
                 .on("change", updateMultipleLog);
-            this.append(this.markdown(intro$Y), this.example([
+            this.append(this.markdown(intro$$), this.example([
                 this.#lInput,
                 log
             ]), this.markdown("### Label position and label alignment"), new Div()
                 .addClass("example-properties")
-                .append(...labeledComponentLabelFlags([this.#lInput], true, "top", "start")), this.markdown(example$V), this.markdown("---"), this.markdown(introMultiple$2), this.example([
+                .append(...labeledComponentLabelFlags([this.#lInput], true, "top", "start")), this.markdown(example$Y), this.markdown("---"), this.markdown(introMultiple$2), this.example([
                 this.#lInputMultiple,
                 logMultiple
             ]), this.markdown("### Label position and label alignment"), new Div()
@@ -16591,7 +16884,7 @@ new VTS_App(document.body).append(example, log);
         }
     }
 
-    const intro$X = `
+    const intro$_ = `
 A component with a §@dom/TemporalInput§ and a §@dom/Label§ representing a caption for the component.
 The label is automatically associated with the temporal input through its \`for\` and \`id\`
 attributes. The inner input can represent a date, time, local date and time, month or week, depending
@@ -16676,7 +16969,7 @@ across browser engines and platforms.
     };
     const initialType = TemporalType.DateTime;
     const initialConfig = temporalInputConfigurations[initialType];
-    const example$U = `
+    const example$X = `
 ### Code example
 
 \`\`\`
@@ -16723,7 +17016,7 @@ new VTS_App(document.body).append(example);
                 .labelPosition(LabelPosition.TOP)
                 .on("input", () => value.text(this.#lTemporalInput.Value));
             const labeledTemporalInputs = [this.#lTemporalInput];
-            this.append(this.markdown(intro$X), this.example([
+            this.append(this.markdown(intro$_), this.example([
                 this.#lTemporalInput,
                 new P("Current value: ", value = new Code(this.#lTemporalInput.Value))
                     .style({
@@ -16787,18 +17080,18 @@ new VTS_App(document.body).append(example);
                 value.text(this.#lTemporalInput.Value);
             }), stepGranularity = new Span(`\u2003(Step granularity is ${initialConfig.stepDescription})`)), this.markdown("### Label position and label alignment"), new Div()
                 .addClass("example-properties")
-                .append(...labeledComponentLabelFlags(labeledTemporalInputs, true, "start", "start")), this.markdown(example$U));
+                .append(...labeledComponentLabelFlags(labeledTemporalInputs, true, "start", "start")), this.markdown(example$X));
         }
     }
 
-    const intro$W = `
+    const intro$Z = `
 A component with a §@dom/TextArea§ and a §@dom/Label§ representing a caption for the component. The
 label is automatically associated with the textarea through its \`for\` and \`id\` attributes. It
 lets users enter and edit multiple lines of plain text.
 
 **Class:** \`@vanilla-ts/components/LabeledTextArea\`
 `;
-    const example$T = `
+    const example$W = `
 ### Code example
 
 \`\`\`
@@ -16853,7 +17146,7 @@ new VTS_App(document.body).append(example);
                 .textArea(textArea => textArea
                 .placeholder("Enter your message here")
                 .resizable("vertical"));
-            this.append(this.markdown(intro$W), this.example([this.#lTextArea]), this.markdown("### Configuration"), this.properties($.labeledNumberInput("Visible rows:", undefined, this.#lTextArea.TextArea.Rows.toString(), "", "1", "20")
+            this.append(this.markdown(intro$Z), this.example([this.#lTextArea]), this.markdown("### Configuration"), this.properties($.labeledNumberInput("Visible rows:", undefined, this.#lTextArea.TextArea.Rows.toString(), "", "1", "20")
                 .numberInput(numberInput => numberInput.on("input", () => {
                 this.#lTextArea.TextArea.rows(numberInput.ValueAsNumber);
             })), $.labeledNumberInput("Visible columns:", undefined, this.#lTextArea.TextArea.Cols.toString(), "", "1", "100")
@@ -16879,17 +17172,17 @@ new VTS_App(document.body).append(example);
             }))
                 .style("marginBlockStart", "0.5rem")), this.markdown("### Label position and label alignment"), new Div()
                 .addClass("example-properties")
-                .append(...labeledComponentLabelFlags([this.#lTextArea], true, "top", "start")), this.markdown(example$T));
+                .append(...labeledComponentLabelFlags([this.#lTextArea], true, "top", "start")), this.markdown(example$W));
         }
     }
 
-    const intro$V = `
+    const intro$Y = `
 A component with a §@dom/TextInput§ and a §@dom/Label§ representing a caption for the component. It
 provides a labeled, single-line field for entering and editing plain text.
 
 **Class:** \`@vanilla-ts/components/LabeledTextInput\`
 `;
-    const example$S = `
+    const example$V = `
 ### Code example
 
 \`\`\`
@@ -16913,9 +17206,9 @@ new VTS_App(document.body).append(example);
             this.#lInput = $
                 .labeledTextInput("Username")
                 .textInput(c => c.placeholder("Enter your name here"));
-            this.append(this.markdown(intro$V), this.example([this.#lInput]), this.markdown("### Label position and label alignment"), new Div()
+            this.append(this.markdown(intro$Y), this.example([this.#lInput]), this.markdown("### Label position and label alignment"), new Div()
                 .addClass("example-properties")
-                .append(...labeledComponentLabelFlags([this.#lInput], true, "start", "start")), this.markdown(example$S));
+                .append(...labeledComponentLabelFlags([this.#lInput], true, "start", "start")), this.markdown(example$V));
         }
     }
 
@@ -17665,7 +17958,7 @@ new VTS_App(document.body).append(example);
         }
     }
 
-    const intro$U = `
+    const intro$X = `
 A popup menu for presenting a temporary list of commands. A \`PopupMenu\` can contain selectable
 \`MenuItem\` components, non-selectable \`MenuHeading\` components and \`MenuSeparator\` components.
 Menu items can include content and a hint (usually a keyboard shortcut), hold application-specific
@@ -17679,7 +17972,7 @@ and *Escape* keys.
 **Classes:** \`@vanilla-ts/components/PopupMenu\`, \`@vanilla-ts/components/MenuItem\`,
 \`@vanilla-ts/components/MenuHeading\`, \`@vanilla-ts/components/MenuSeparator\`
 `;
-    const example$R = `
+    const example$U = `
 ### Code example
 
 \`\`\`
@@ -17796,7 +18089,7 @@ new VTS_App(document.body).append(
             })
                 .on("hide", () => logEvent("PopupMenuHideEvent", " received."));
             let showMenuButton;
-            this.append(this.markdown(intro$U), this.example([
+            this.append(this.markdown(intro$X), this.example([
                 showMenuButton = $.buttonRegular("Show menu")
                     .style({ inlineSize: "8rem" })
                     .on("click", () => {
@@ -17816,18 +18109,18 @@ new VTS_App(document.body).append(
                         .append(new LiUl("No menu event received yet."));
                     eventReceived = false;
                 })
-            ]), this.markdown(example$R));
+            ]), this.markdown(example$U));
         }
     }
 
-    const intro$T = `
+    const intro$W = `
 A component that groups multiple §@components/LabeledRadioButton§s into a single component. It
 presents a set of mutually exclusive choices and ensures that only one radio button is selected at
 a time.
 
 **Class:** \`@vanilla-ts/components/RadioButtonGroup\`
 `;
-    const example$Q = `
+    const example$T = `
 ### Code example
 
 \`\`\`
@@ -17863,7 +18156,7 @@ in the \`RadioButtonGroup\` class.
         }
         /** @inheritdoc */
         buildExample() {
-            this.append(this.markdown(intro$T), this.example([
+            this.append(this.markdown(intro$W), this.example([
                 this.#rbg = $.radioButtonGroup([
                     { Label: "Regular updates", Value: "regular" },
                     { Label: "Beta versions", Value: "beta" },
@@ -17874,11 +18167,11 @@ in the \`RadioButtonGroup\` class.
                 .addClass("example-properties")
                 .append(...labeledComponentLabelFlags([this.#rbg], true, "end", "start"), $.labeledCheckbox("Horizontal alignment")
                 .on("checked", (ev) => this.#rbg.orientation(ev.$.Checked ? Orientation.HORIZONTAL : Orientation.VERTICAL)), $.labeledCheckbox("Allow toggling the state")
-                .on("checked", () => this.#rbg.toggle(!this.#rbg.Toggle))), this.markdown(example$Q));
+                .on("checked", () => this.#rbg.toggle(!this.#rbg.Toggle))), this.markdown(example$T));
         }
     }
 
-    const intro$S = `
+    const intro$V = `
 A container for content that may overflow its available area. It provides horizontal and vertical
 scrolling with consistently styled scroll bars across platforms and user agents. Either direction
 can be enabled independently; native scroll bars can also be used when required.
@@ -17890,7 +18183,7 @@ scroll bars remain synchronized.
 
 **Class:** \`@vanilla-ts/components/ScrollContainer\`
 `;
-    const example$P = `
+    const example$S = `
 ### Code example
 
 \`\`\`
@@ -17955,7 +18248,7 @@ const { X, Y } = scrollContainer.ScrollOffset;
             this.#scrollContainer.Content.style({
                 padding: "1rem",
             });
-            this.append(this.markdown(intro$S), this.example([this.#scrollContainer]), this.markdown("### Configuration"), this.properties($.labeledCheckbox("Horizontal scrolling")
+            this.append(this.markdown(intro$V), this.example([this.#scrollContainer]), this.markdown("### Configuration"), this.properties($.labeledCheckbox("Horizontal scrolling")
                 .checked(true)
                 .on("checked", event => {
                 this.#scrollContainer
@@ -17981,11 +18274,222 @@ const { X, Y } = scrollContainer.ScrollOffset;
                 left: getComputedStyle(this.#scrollContainer.DOM).direction === "ltr" ? 100 : -100,
                 top: 100,
                 behavior: "smooth"
-            }))), this.markdown(example$P));
+            }))), this.markdown(example$S));
         }
     }
 
-    const intro$R = `
+    const intro$U = `
+A container component that divides the available space into two resizable areas separated by a
+handle. The areas can be arranged side by side or stacked vertically. Nesting splitters works by
+simply inserting another splitter into one of the areas (or into both). Dragging the handle resizes
+the two areas. In this example, the start area initially takes up 40% of the available space. Each
+area keeps at least 20% while dragging.
+
+**Class:** \`@vanilla-ts/components/Splitter\`
+`;
+    const configurationHints = `
+- Drag the lower outer corner to resize the whole splitter. Initially, the size of \`START\` is 40%
+  of the splitter's total size. Select 'Fixed size' and resize again. The size now does not change
+  when the splitter is resized (if the minimum size of an area exceeds its fixed size, the area
+  temporarily grows to accommodate the minimum size). 'Fixed' applies to the active area.
+
+- When switching the orientation ('Horizontal'), the splitter tries to preserve the relative sizes
+  of its areas as far as possible. When resizing the splitter itself, this also applies if the
+  active area has a percentage-based size. With nested splitters enabled, this may cause scroll bars
+  to appear if the available space becomes insufficient for the fixed sizes and minimum sizes of the
+  nested areas.
+
+- Select 'Use nested splitters' to divide \`START\` into three rows. 'Editors' and 'Scripts' each
+  start at a fixed height of \`4rem\`. 'Files' takes up the remaining space.
+
+- An \`ACTIVE\` handle can be dragged. An \`INACTIVE\` handle remains visible but cannot be dragged.
+  \`OFF\` hides the handle. The layout can always be changed programmatically in all three states.
+
+- Both areas can be collapsed to leave only one visible. The animation duration is set by the CSS
+  variable \`--splitter-collapse-duration\`. Setting the variable to \`0s\` disables the animation.
+
+- Double-clicking the handle gives both areas the same size.
+
+- 'Mirror' switches the active area between \`START\` and \`END\`.
+`;
+    const example$R = `
+### Code example
+
+\`\`\`
+import { Splitter } from "@vanilla-ts/components";
+import { VTS_App } from "@vanilla-ts/core";
+import { Div } from "@vanilla-ts/dom";
+
+const start = new Div("Start");
+const end = new Div("End");
+for (const area of [start, end]) {
+    area.style({ display: "grid", placeItems: "center", blockSize: "100%" });
+}
+
+const splitter = new Splitter({
+    ActiveAreaSize: "40%",
+    StartMinSize: "20%",
+    EndMinSize: "20%"
+}, [start], [end])
+    .addClass("splitter")
+    .style({
+        inlineSize: "35rem",
+        blockSize: "28rem",
+        border: "1px solid hsl(0 0% 89.8%)",
+        overflow: "auto",
+        // 'Fix' WebKit bug: CSS 'resize' otherwise doesn't work.
+        zIndex: "0"
+    })
+    .resizable("both");
+
+const style = { overflow: "hidden", opacity: "0.7" };
+splitter.Start.style({ ...style, background: "#e1efff" });
+splitter.End.style({ ...style, background: "#eef5ed" });
+
+// Read the initial geometry and subsequent changes, including while dragging.
+splitter.on("splitter-geometry-changed", event => {
+    if (event.$.Sender === splitter) {
+        const { StartPercentage, EndPercentage } = splitter.Geometry;
+        console.log(StartPercentage, EndPercentage);
+    }
+});
+
+new VTS_App(document.body).append(splitter);
+\`\`\`
+
+Use \`options()\` to change individual settings at runtime. A *percentage* for \`ActiveAreaSize\`
+keeps the split proportional when the container resizes. Use a fixed length such as \`12rem\` for a
+sidebar that should retain its width.
+
+\`\`\`
+import { SplitterCollapsedState, SplitterState } from "@vanilla-ts/components";
+
+// Keep the current width of START when the horizontal splitter resizes.
+splitter.options({ ActiveAreaSize: splitter.Start.DOM.clientWidth + "px" });
+// Switch back to a proportional width.
+splitter.options({ ActiveAreaSize: "40%" });
+
+splitter.options({ Horizontal: false, State: SplitterState.INACTIVE });
+// Collapse the start area, leaving only the end area visible.
+splitter.options({ Collapsed: SplitterCollapsedState.START });
+// Show both areas again.
+splitter.options({ Collapsed: SplitterCollapsedState.NONE });
+// Reverse the proportions without moving the content.
+splitter.mirror();
+// Give both areas the same size.
+// This can also be achieved with a double click on the handle.
+splitter.setEven();
+\`\`\`
+`;
+    class SplitterEx extends BaseExample {
+        constructor() {
+            super("Splitter");
+        }
+        /** @inheritdoc */
+        buildExample() {
+            const area = (label) => new Div(label)
+                .style({ display: "grid", placeItems: "center", blockSize: "100%" });
+            const splitter = $.splitter({
+                ActiveAreaSize: "40%",
+                StartMinSize: "20%",
+                EndMinSize: "20%"
+            }, [area("Start")], [area("End")])
+                .style({
+                inlineSize: "35rem",
+                blockSize: "28rem",
+                border: "1px solid hsl(0 0% 89.8%)",
+                overflow: "auto",
+                // 'Fix' WebKit bug: CSS 'resize' otherwise doesn't work.
+                zIndex: "0"
+            })
+                .resizable("both");
+            const style = { overflow: "hidden", opacity: "0.7" };
+            splitter.Start.style({ ...style, background: "#e1efff" });
+            splitter.End.style({ ...style, background: "#eef5ed" });
+            const nested = $.labeledCheckbox("Use nested splitters")
+                .on("checked", event => {
+                splitter.Start.clear().style("overflow", event.$.Checked ? "auto" : "hidden");
+                if (!event.$.Checked) {
+                    splitter.Start.append(area("Start"));
+                    return;
+                }
+                const filesAndScripts = $.splitter({
+                    Horizontal: false,
+                    ActiveArea: SplitterActiveArea.END,
+                    ActiveAreaSize: "4rem",
+                    StartMinSize: "2rem",
+                    EndMinSize: "2rem"
+                }, [area("Files")], [area("Scripts")])
+                    .style({ position: "absolute", inset: "0" });
+                const editorsAndRest = $.splitter({
+                    Horizontal: false,
+                    ActiveArea: SplitterActiveArea.START,
+                    ActiveAreaSize: "4rem",
+                    StartMinSize: "2rem",
+                    EndMinSize: "4rem"
+                }, [area("Editors")], [filesAndScripts])
+                    .style({ position: "absolute", inset: "0" });
+                editorsAndRest.End.style("overflow", "auto");
+                splitter.Start.append(editorsAndRest);
+            });
+            const sizes = new Code().style("marginBlockStart", "0.5rem");
+            const measure = () => {
+                const geometry = splitter.Geometry;
+                const start = splitter.Options.ActiveArea === SplitterActiveArea.START;
+                const rect = start ? geometry.Start : geometry.End;
+                const pixels = geometry.Horizontal ? rect.width : rect.height;
+                const percent = start ? geometry.StartPercentage : geometry.EndPercentage;
+                return { pixels, percent };
+            };
+            const showSize = () => {
+                const { ActiveArea, Collapsed } = splitter.Options;
+                const { pixels, percent } = measure();
+                const name = ActiveArea === SplitterActiveArea.START ? "START" : "END";
+                sizes.text(Collapsed === SplitterCollapsedState.NONE
+                    ? `${name}  ·  ${pixels.toFixed(1)} px  ·  ${percent.toFixed(1)}%`
+                    : "Expand both areas to compare sizes.");
+            };
+            splitter.on("splitter-geometry-changed", event => {
+                // Ignore events bubbling up from nested splitters.
+                if (event.$.Sender === splitter) {
+                    showSize();
+                }
+            });
+            const fixed = $.labeledCheckbox("Fixed size")
+                .on("checked", event => {
+                const { pixels, percent } = measure();
+                splitter.options({ ActiveAreaSize: event.$.Checked ? pixels + "px" : percent + "%" });
+            });
+            const state = $.labeledSelect("State", [
+                new Option("ACTIVE").value(String(SplitterState.ACTIVE)),
+                new Option("INACTIVE").value(String(SplitterState.INACTIVE)),
+                new Option("OFF").value(String(SplitterState.OFF))
+            ]);
+            const even = $.buttonRegular("Equal sizes").on("click", () => splitter.setEven());
+            const mirror = $.buttonRegular("Mirror").on("click", () => {
+                splitter.mirror();
+                showSize();
+            });
+            const collapsed = $.labeledSelect("Collapsed", [
+                new Option("NONE").value(String(SplitterCollapsedState.NONE)),
+                new Option("START").value(String(SplitterCollapsedState.START)),
+                new Option("END").value(String(SplitterCollapsedState.END))
+            ]);
+            this.append(this.markdown(intro$U), this.example([splitter, sizes], [splitter]), this.markdown("### Configuration"), this.properties(fixed, $.labeledCheckbox("Horizontal")
+                .checked(true)
+                .on("checked", event => splitter.options({ Horizontal: event.$.Checked })), nested, state.on("change", () => splitter.options({ State: Number(state.Value) })), collapsed
+                .on("change", () => {
+                const area = Number(collapsed.Value);
+                splitter.options({ Collapsed: area });
+                fixed.disabled(area !== SplitterCollapsedState.NONE);
+                even.disabled(area !== SplitterCollapsedState.NONE);
+                mirror.disabled(area !== SplitterCollapsedState.NONE);
+            })
+                .style("marginBlockEnd", "0.5rem"), even, new Text$1("\u2003"), mirror), this.markdown(configurationHints), this.markdown(example$R));
+        }
+    }
+
+    const intro$T = `
 A component that provides controls for navigating through an object that implements \`ISteppable\`.
 It can move to the first, previous, next or last entry and optionally move backwards or forwards by
 a page. The availability of its buttons is automatically synchronized with the current index and
@@ -17996,7 +18500,7 @@ completed change.
 
 **Class:** \`@vanilla-ts/components/Stepper\`
 `;
-    const example$O = `
+    const example$Q = `
 ### Code example
 
 \`\`\`
@@ -18093,7 +18597,7 @@ new VTS_App(document.body).append(
                 position.text(`${steppable.Index + 1} / ${steppable.Count}`);
                 status.phrase(new Code("SteppedEvent"), ` received (${++steppedEventCount}): Index = ${event.$.Index}.`);
             });
-            this.append(this.markdown(intro$R), this.example([
+            this.append(this.markdown(intro$T), this.example([
                 new Div(selectedEntry, this.#stepper, status)
                     .style({
                     display: "flex",
@@ -18137,11 +18641,11 @@ new VTS_App(document.body).append(
                 BackwardContinuous: event.$.Checked,
                 ForwardContinuous: event.$.Checked,
                 PageForwardContinuous: event.$.Checked
-            }))), this.markdown(example$O));
+            }))), this.markdown(example$Q));
         }
     }
 
-    const intro$Q = `
+    const intro$S = `
 A component for indicating that an operation is in progress when its duration or completion cannot
 be determined. Unlike a §@components/BusyOverlay§, a \`Throbber\` does not block interaction with
 the rest of the user interface and can be placed next to the content whose busy state it represents.
@@ -18152,7 +18656,7 @@ shown below.
 
 **Class:** \`@vanilla-ts/components/Throbber\`
 `;
-    const example$N = `
+    const example$P = `
 ### Code example
 
 \`\`\`
@@ -18206,7 +18710,7 @@ modern.Active = true;
                     .addClass("modern")
                     .style("inlineSize", "4rem")
             ];
-            this.append(this.markdown(intro$Q), this.example([
+            this.append(this.markdown(intro$S), this.example([
                 new Div(new Div(new P("Classic"), classic)
                     .style({
                     display: "flex",
@@ -18227,7 +18731,7 @@ modern.Active = true;
                 .checked(true)
                 .on("checked", event => {
                 this.#throbbers.forEach(throbber => throbber.active(event.$.Checked));
-            })), this.markdown(example$N));
+            })), this.markdown(example$P));
         }
     }
 
@@ -18275,7 +18779,7 @@ modern.Active = true;
         }
     }
 
-    const intro$P = `
+    const intro$R = `
 The components provided by the \`@vanilla-ts/core\` package ...
 `;
     class CoreIntroductionEx extends BaseExample {
@@ -18286,11 +18790,11 @@ The components provided by the \`@vanilla-ts/core\` package ...
         buildExample() {
             this
                 .addClass("ex-core-introduction")
-                .append(this.markdown(intro$P));
+                .append(this.markdown(intro$R));
         }
     }
 
-    const intro$O = `
+    const intro$Q = `
 Every component that is inherited from \`AElementComponent\` can display a custom tooltip. Tooltips
 are intended as an alternative to the \`title\` attribute to address its shortcomings (no styling
 options, limited text length). Otherwise the look and feel is very similar to that of the standard
@@ -18326,7 +18830,7 @@ __Notes:__
 None of this is actively prevented by technical measures, but no steps are taken to address the
 problems that arise from such 'abuses'.
 `;
-    const example$M = `
+    const example$O = `
 ### Code example
 
 \`\`\`
@@ -18419,7 +18923,7 @@ new VTS_App(document.body).append(example);
                 position && (p.TooltipPosition = position);
             };
             this
-                .append(this.markdown(intro$O), this.example([
+                .append(this.markdown(intro$Q), this.example([
                 // new Div(p)
                 p
             ], [p]), this.markdown("### Configuration"), this.properties(ls_side = $.labeledSelect("Tooltip side", [
@@ -18441,18 +18945,18 @@ new VTS_App(document.body).append(example);
                 p
                     .removeClass("tt-no-tether", "tt-tether")
                     .addClass(ev.$.Checked ? "tt-tether" : "tt-no-tether");
-            })), this.markdown(example$M), this.markdown(css));
+            })), this.markdown(example$O), this.markdown(css));
         }
     }
 
-    const intro$N = `
+    const intro$P = `
 A component that encapsulates the DOM element
 %\`<address>\`|https://developer.mozilla.org/en-US/docs/Web/HTML/Reference/Elements/address%.
 It represents contact information for a person, a group of people or an organization.
 
 **Class:** \`@vanilla-ts/dom/Address\`
 `;
-    const example$L = `
+    const example$N = `
 ### Code example
 
 \`\`\`
@@ -18479,14 +18983,14 @@ new VTS_App(document.body).append(example);
         /** @inheritdoc */
         buildExample() {
             let address;
-            this.append(this.markdown(intro$N), this.example([
+            this.append(this.markdown(intro$P), this.example([
                 new P("Contact the author of this page:"),
                 address = new Address().append(new A("mailto:jim@example.com", "jim@example.com"), new Br(), new A("tel:+14155550132", "+1 (415) 555‑0132"))
-            ], [address]), this.markdown(example$L));
+            ], [address]), this.markdown(example$N));
         }
     }
 
-    const intro$M = `
+    const intro$O = `
 A component that encapsulates a native DOM anchor element
 (%\`<a>\`|https://developer.mozilla.org/en-US/docs/Web/HTML/Reference/Elements/a%).
 Together with its \`href\` attribute, an anchor creates a hyperlink to any resource or location that
@@ -18495,7 +18999,7 @@ This component is also available as a §@components/LabeledAnchor§.
 
 **Class:** \`@vanilla-ts/dom/A\`
 `;
-    const example$K = `
+    const example$M = `
 ### Code example
 
 \`\`\`
@@ -18517,13 +19021,13 @@ new VTS_App(document.body).append(example);
         }
         /** @inheritdoc */
         buildExample() {
-            this.append(this.markdown(intro$M), this.example([
+            this.append(this.markdown(intro$O), this.example([
                 new A("https://github.com/mn4367/vanilla-ts-components", "Go to vanilla-ts-components at GitHub.").target("_blank")
-            ]), this.markdown(example$K));
+            ]), this.markdown(example$M));
         }
     }
 
-    const intro$L = `
+    const intro$N = `
 A component that encapsulates the DOM element
 %\`<b>\`|https://developer.mozilla.org/en-US/docs/Web/HTML/Reference/Elements/b%.
 It draws attention to text without indicating that the content has additional importance or
@@ -18531,7 +19035,7 @@ emphasis.
 
 **Class:** \`@vanilla-ts/dom/B\`
 `;
-    const example$J = `
+    const example$L = `
 ### Code example
 
 \`\`\`
@@ -18552,13 +19056,13 @@ new VTS_App(document.body).append(example);
         /** @inheritdoc */
         buildExample() {
             const b = new B("dolor");
-            this.append(this.markdown(intro$L), this.example([
+            this.append(this.markdown(intro$N), this.example([
                 new P("Lorem ipsum ", b, " sit amet.")
-            ], [b]), this.markdown(example$J));
+            ], [b]), this.markdown(example$L));
         }
     }
 
-    const intro$K = `
+    const intro$M = `
 A component that encapsulates the DOM element
 %\`<br>\`|https://developer.mozilla.org/en-US/docs/Web/HTML/Reference/Elements/br%.
 It inserts a line break where the division of lines is meaningful, for example in an address or a
@@ -18566,7 +19070,7 @@ poem.
 
 **Class:** \`@vanilla-ts/dom/Br\`
 `;
-    const example$I = `
+    const example$K = `
 ### Code example
 
 \`\`\`
@@ -18584,13 +19088,13 @@ new VTS_App(document.body).append(example);
         }
         /** @inheritdoc */
         buildExample() {
-            this.append(this.markdown(intro$K), this.example([
+            this.append(this.markdown(intro$M), this.example([
                 new P("Lorem ipsum dolor", new Br(), "sit amet.")
-            ]), this.markdown(example$I));
+            ]), this.markdown(example$K));
         }
     }
 
-    const intro$J = `
+    const intro$L = `
 A component that encapsulates the native DOM button element
 (%\`<button>\`|https://developer.mozilla.org/en-US/docs/Web/HTML/Reference/Elements/button%).
 It is an interactive control that users can activate to perform an action, such as submitting a
@@ -18603,7 +19107,7 @@ the button state. For easier handling, the button component also emits its own e
 __Note:__ Buttons do not have a default styling. This is done to ease the creation of dedicated
 button styles for different usage contexts (like dialogs, toolbars, icon buttons etc.).
 `;
-    const example$H = `
+    const example$J = `
 ### Code example (unstyled default button)
 
 \`\`\`
@@ -18683,7 +19187,7 @@ the previous example). For an advanced usage of component factories see §@core/
             let btnCancel;
             let btnOk;
             let btnToggle;
-            this.append(this.markdown(intro$J), this.markdown(example$H), this.example([
+            this.append(this.markdown(intro$L), this.markdown(example$J), this.example([
                 new Button("Button")
             ]), this.markdown(exampleStyled), this.example([
                 btnSkip = $.buttonWarn("Skip"),
@@ -18700,7 +19204,7 @@ the previous example). For an advanced usage of component factories see §@core/
         }
     }
 
-    const intro$I = `
+    const intro$K = `
 A component that encapsulates the DOM element
 %\`<canvas>\`|https://developer.mozilla.org/en-US/docs/Web/HTML/Element/canvas%.
 It provides a drawing surface for rendering graphics, animations and other visual content through
@@ -18708,7 +19212,7 @@ JavaScript APIs such as the Canvas API or WebGL.
 
 **Class:** \`@vanilla-ts/dom/Canvas\`
 `;
-    const example$G = `
+    const example$I = `
 ### Code example
 
 \`\`\`
@@ -18757,7 +19261,7 @@ new VTS_App(document.body).append(example);
             drawCircle(50, 50, 40, "red");
             drawCircle(100, 100, 40, "green");
             drawCircle(150, 150, 40, "blue");
-            this.append(this.markdown(intro$I), this.exampleNoToolbar(canvas), this.markdown(example$G));
+            this.append(this.markdown(intro$K), this.exampleNoToolbar(canvas), this.markdown(example$I));
         }
     }
 
@@ -18885,14 +19389,14 @@ For an advanced usage of component factories see §@core/Component factories§.
         }
     }
 
-    const intro$H = `
+    const intro$J = `
 A component that encapsulates the DOM element
 %\`<code>\`|https://developer.mozilla.org/en-US/docs/Web/HTML/Reference/Elements/code%.
 It marks a short fragment of computer code and is typically rendered using a monospace font.
 
 **Class:** \`@vanilla-ts/dom/Code\`
 `;
-    const example$F = `
+    const example$H = `
 ### Code example
 
 \`\`\`
@@ -18913,13 +19417,13 @@ new VTS_App(document.body).append(example);
         /** @inheritdoc */
         buildExample() {
             const c = new Code("dolor").style("background", "lightgray");
-            this.append(this.markdown(intro$H), this.example([
+            this.append(this.markdown(intro$J), this.example([
                 new P("Lorem ipsum ", c, " sit amet.")
-            ], [c]), this.markdown(example$F));
+            ], [c]), this.markdown(example$H));
         }
     }
 
-    const intro$G = `
+    const intro$I = `
 A component that encapsulates a DOM comment node
 (%\`<!-\u200b- -->\`|https://developer.mozilla.org/en-US/docs/Web/API/Comment%).
 There is, of course, no visual representation of a comment node in a web page but the created
@@ -18927,7 +19431,7 @@ component can be used like any other 'real' component.
 
 **Class:** \`@vanilla-ts/dom/Comment\`
 `;
-    const example$E = `
+    const example$G = `
 ### Code example
 
 \`\`\`
@@ -18945,11 +19449,11 @@ new VTS_App(document.body).append(example);
         }
         /** @inheritdoc */
         buildExample() {
-            this.append(this.markdown(intro$G), this.exampleNoToolbar(new Comment("Lorem ipsum dolor sit amet."), new Code("<!--", new Text$1(new Comment("Lorem ipsum dolor sit amet.").Text), "-->")), this.markdown(example$E));
+            this.append(this.markdown(intro$I), this.exampleNoToolbar(new Comment("Lorem ipsum dolor sit amet."), new Code("<!--", new Text$1(new Comment("Lorem ipsum dolor sit amet.").Text), "-->")), this.markdown(example$G));
         }
     }
 
-    const intro$F = `
+    const intro$H = `
 A component that encapsulates the DOM element
 %\`<datalist>\`|https://developer.mozilla.org/en-US/docs/Web/HTML/Reference/Elements/datalist%.
 It provides a list of predefined suggestions for an input component. The \`DataList\` and the input
@@ -18958,7 +19462,7 @@ Unlike a §@dom/Select§ component, the input still allows values that are not p
 
 **Class:** \`@vanilla-ts/dom/DataList\`
 `;
-    const example$D = `
+    const example$F = `
 ### Code example
 
 \`\`\`
@@ -18995,14 +19499,14 @@ new VTS_App(document.body).append(example, dataList);
                 .attrib("list", dataList.ID)
                 .placeholder("Choose or enter a city")
                 .style("inlineSize", "12rem");
-            this.append(this.markdown(intro$F), this.example([
+            this.append(this.markdown(intro$H), this.example([
                 textInput,
                 dataList
-            ], [textInput]), this.markdown(example$D));
+            ], [textInput]), this.markdown(example$F));
         }
     }
 
-    const intro$E = `
+    const intro$G = `
 A component that encapsulates a native dialog DOM element
 (%\`<dialog>\`|https://developer.mozilla.org/en-US/docs/Web/HTML/Reference/Elements/dialog%).
 It represents a modal or non-modal dialog box or another interactive component that can be opened
@@ -19012,7 +19516,7 @@ a lot of advanced features.
 
 **Class:** \`@vanilla-ts/dom/Dialog\`
 `;
-    const example$C = `
+    const example$E = `
 ### Code example
 
 \`\`\`
@@ -19073,11 +19577,11 @@ new VTS_App(document.body).append(btnNonModal, btnModal);
                 .on("click", () => modalDlg.Open ? modalDlg.close() : btnModal.disabled(true) && modalDlg.showModal());
             const nonModalDlg = getDialog(false, btnNonModal);
             const modalDlg = getDialog(true, btnModal);
-            this.append(this.markdown(intro$E), this.markdown("### Examples"), this.properties(btnNonModal, new Text$1("\u2003"), btnModal), this.markdown(example$C));
+            this.append(this.markdown(intro$G), this.markdown("### Examples"), this.properties(btnNonModal, new Text$1("\u2003"), btnModal), this.markdown(example$E));
         }
     }
 
-    const intro$D = `
+    const intro$F = `
 A component that encapsulates the DOM element
 %\`<div>\`|https://developer.mozilla.org/en-US/docs/Web/HTML/Reference/Elements/div%.
 It is a generic container for grouping flow content when no more specific semantic element is
@@ -19085,7 +19589,7 @@ appropriate, commonly for styling or layout purposes.
 
 **Class:** \`@vanilla-ts/dom/Div\`
 `;
-    const example$B = `
+    const example$D = `
 ### Code example
 
 \`\`\`
@@ -19115,7 +19619,7 @@ new VTS_App(document.body).append(example);
         }
         /** @inheritdoc */
         buildExample() {
-            this.append(this.markdown(intro$D), this.example([
+            this.append(this.markdown(intro$F), this.example([
                 new Div(new P("Example ", new Code("<div>").dir("ltr"), "."))
                     .style({
                     padding: "1rem",
@@ -19125,11 +19629,11 @@ new VTS_App(document.body).append(example);
                     .append(new Br(), new P("Lorem ipsum dolor sit amet."), new Button("Click me!")
                     .addClass("regular")
                     .on("click", () => alert("Thank you!")))
-            ]), this.markdown(example$B));
+            ]), this.markdown(example$D));
         }
     }
 
-    const intro$C = `
+    const intro$E = `
 A component that encapsulates a native email input DOM element
 (%\`<input type="email">\`|https://developer.mozilla.org/en-US/docs/Web/HTML/Reference/Elements/input/email%).
 It lets users enter and edit an email address and provides built-in validation for the expected
@@ -19138,7 +19642,7 @@ This component is also available as a §@components/LabeledEmailInput§.
 
 **Class:** \`@vanilla-ts/dom/EmailInput\`
 `;
-    const example$A = `
+    const example$C = `
 ### Code example
 
 \`\`\`
@@ -19156,20 +19660,20 @@ new VTS_App(document.body).append(example);
         }
         /** @inheritdoc */
         buildExample() {
-            this.append(this.markdown(intro$C), this.example([
+            this.append(this.markdown(intro$E), this.example([
                 new EmailInput().placeholder("sophie@example.com")
-            ]), this.markdown(example$A));
+            ]), this.markdown(example$C));
         }
     }
 
-    const intro$B = `
+    const intro$D = `
 A component that encapsulates the DOM element
 %\`<em>\`|https://developer.mozilla.org/en-US/docs/Web/HTML/Reference/Elements/em%.
 It marks text with stress emphasis, which can change the meaning of a sentence.
 
 **Class:** \`@vanilla-ts/dom/Em\`
 `;
-    const example$z = `
+    const example$B = `
 ### Code example
 
 \`\`\`
@@ -19190,9 +19694,91 @@ new VTS_App(document.body).append(example);
         /** @inheritdoc */
         buildExample() {
             let em = new Em("dolor");
-            this.append(this.markdown(intro$B), this.example([
+            this.append(this.markdown(intro$D), this.example([
                 new P("Lorem ipsum ", em, " sit amet."),
-            ], [em]), this.markdown(example$z));
+            ], [em]), this.markdown(example$B));
+        }
+    }
+
+    const intro$C = `
+A component that encapsulates the DOM element
+%\`<figcaption>\`|https://developer.mozilla.org/en-US/docs/Web/HTML/Reference/Elements/figcaption%.
+It describes the content of its parent §@dom/Figure§ and gives the figure an accessible name.
+A caption can combine plain text with other components, such as §@dom/Strong§.
+
+**Class:** \`@vanilla-ts/dom/FigCaption\`
+`;
+    const example$A = `
+### Code example
+
+\`\`\`
+import { VTS_App } from "@vanilla-ts/core";
+import { Em, FigCaption, Figure, Img, Strong } from "@vanilla-ts/dom";
+
+const photo = new Img("./res/XPR15789.jpg", 3240, 2160, "A cat")
+    .style({ display: "block", inlineSize: "100%", blockSize: "auto" });
+const caption = new FigCaption(new Strong("Photo 1"), "&#x5c;u2003", new Em("Felis catus"))
+    .style({ paddingBlock: "0.5rem" });
+const portrait = new Figure(photo, caption)
+    .style({ inlineSize: "min(25rem, 100%)", marginInline: "auto", textAlign: "center" });
+
+new VTS_App(document.body).append(portrait);
+\`\`\`
+`;
+    class FigCaptionEx extends BaseExample {
+        constructor() {
+            super("FigCaption");
+        }
+        /** @inheritdoc */
+        buildExample() {
+            const photo = new Img("./res/XPR15789.jpg", 3240, 2160, "A cat")
+                .style({ display: "block", inlineSize: "100%", blockSize: "auto" });
+            const caption = new FigCaption(new Strong("Photo 1"), "\u2003", new Em("Felis catus"))
+                .style({ paddingBlock: "0.5rem" });
+            const portrait = new Figure(photo, caption)
+                .style({ inlineSize: "min(25rem, 100%)", marginInline: "auto", textAlign: "center" });
+            this.append(this.markdown(intro$C), this.example([portrait]), this.markdown(example$A));
+        }
+    }
+
+    const intro$B = `
+A component that encapsulates the DOM element
+%\`<figure>\`|https://developer.mozilla.org/en-US/docs/Web/HTML/Reference/Elements/figure%.
+It groups self-contained content, such as an image or a code listing, with an optional §@dom/FigCaption§.
+Pass the caption as the first argument to place it above the content or as the last argument to
+place it below. The constructor throws a \`TypeError\` if a caption appears between other children
+or if you pass more than one caption.
+
+**Class:** \`@vanilla-ts/dom/Figure\`
+`;
+    const example$z = `
+### Code example
+
+\`\`\`
+import { VTS_App } from "@vanilla-ts/core";
+import { Code, FigCaption, Figure, Pre } from "@vanilla-ts/dom";
+
+const captionFirst = new Figure(
+    new FigCaption("Listing 1. Double each number."),
+    new Pre(new Code("[1, 2, 3].map(n => n * 2)"))
+);
+const captionLast = new Figure(
+    new Pre(new Code("[1, 2, 3].filter(n => n % 2 === 0)")),
+    new FigCaption("Listing 2. Keep only even numbers.")
+);
+
+new VTS_App(document.body).append(captionFirst, captionLast);
+\`\`\`
+`;
+    class FigureEx extends BaseExample {
+        constructor() {
+            super("Figure");
+        }
+        /** @inheritdoc */
+        buildExample() {
+            const captionFirst = new Figure(new FigCaption("Listing 1. Double each number."), new Pre(new Code("[1, 2, 3].map(n => n * 2)")).addClass("no-copy-btn"));
+            const captionLast = new Figure(new Pre(new Code("[1, 2, 3].filter(n => n % 2 === 0)")).addClass("no-copy-btn"), new FigCaption("Listing 2. Keep only even numbers."));
+            this.append(this.markdown(intro$B), this.example([captionFirst, captionLast]), this.markdown(example$z));
         }
     }
 
@@ -21328,6 +21914,8 @@ new VTS_App(document.body).append(example);
         "#@dom/Div",
         "#@dom/Em",
         "#@dom/EmailInput",
+        "#@dom/FigCaption",
+        "#@dom/Figure",
         "#@dom/Footer",
         "#@dom/Fragment",
         "#@dom/Header",
@@ -21427,6 +22015,8 @@ new VTS_App(document.body).append(example);
     let divEx;
     let emEx;
     let emailInputEx;
+    let figCaptionEx;
+    let figureEx;
     let footerEx;
     let fragmentEx;
     let headerEx;
@@ -21489,6 +22079,7 @@ new VTS_App(document.body).append(example);
     let componentMenuEx;
     let radioButtonGroupEx;
     let scrollContainerEx;
+    let splitterEx;
     let stepperEx;
     let throbberEx;
     /** Previous sender of a `NavigateTo` event. */
@@ -21574,6 +22165,12 @@ new VTS_App(document.body).append(example);
                 break;
             case "#@dom/EmailInput":
                 example = emailInputEx ??= new EmailInputEx();
+                break;
+            case "#@dom/FigCaption":
+                example = figCaptionEx ??= new FigCaptionEx();
+                break;
+            case "#@dom/Figure":
+                example = figureEx ??= new FigureEx();
                 break;
             case "#@dom/Footer":
                 example = footerEx ??= new FooterEx();
@@ -21764,6 +22361,7 @@ new VTS_App(document.body).append(example);
                 example = scrollContainerEx ??= new ScrollContainerEx();
                 break;
             case "#@components/Splitter":
+                example = splitterEx ??= new SplitterEx();
                 break;
             case "#@components/StdDialog":
                 break;
