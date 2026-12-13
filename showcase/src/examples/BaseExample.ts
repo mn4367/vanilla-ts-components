@@ -22,7 +22,7 @@ export abstract class BaseExample extends AElementComponentWithInternalUI<Scroll
         // A class extending this class isn't fully constructed yet here, so defer `buildExample()`.
         queueMicrotask(() => {
             this.buildExample();
-            const codeBlocks = this.DOM.querySelectorAll("pre > code");
+            const codeBlocks = this.DOM.querySelectorAll("pre:not(.no-copy-btn) > code");
             for (const codeBlock of codeBlocks) {
                 // @ts-expect-error - `highlightElement` is not typed in `@types/highlight.js` (which is used by `markdown`), but it exists at runtime.
                 hljs.highlightElement(codeBlock);
